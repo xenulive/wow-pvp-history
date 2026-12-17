@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -724,10 +724,19 @@ local ASK_CELL={
 	rate=function(row)
 		return A.percentText(row.winRate)or"-"
 	end,
+	length=function(row)
+		return A.clockText(row.avgLength)or"-"
+	end,
+	honor=function(row)
+		return type(row.avgHonor)=="number"and("%d"):format(math.floor(row.avgHonor+0.5))or"-"
+	end,
+	kb=function(row)
+		return type(row.avgKb)=="number"and("%.1f"):format(row.avgKb)or"-"
+	end,
 }
 
 for _,key in ipairs({"damage","healing","rating","mmr","fastest","outings","kills","deaths","kd",
-	"tally"})do
+	"tally","cls","zone","last"})do
 	ASK_CELL[key]=function(row)
 		return type(row[key])=="string"and row[key]or"-"
 	end
@@ -784,6 +793,7 @@ function A.askElements(answer)
 			cellBar=bar,askKey=answer.key,faint=faint or nil,
 			height=answer.key=="builds"and A.askTableRow("builds")or nil,
 			kdCell=type(row.kdCounts)=="table"and row.kdCounts or nil,
+			openPlayer=not faint and row.openPlayer or nil,
 			cellOpens=not faint and type(row.cellOpens)=="table"and row.cellOpens or nil,
 			askRow=(A.askRowOpens(answer)and type(row.ids)=="table"and#row.ids>0)
 				and A.askRowKey(row)or nil}
@@ -1068,6 +1078,9 @@ local ASK_SORT_WORDS={
 	maps={
 		met={descending="most decided first",ascending="fewest decided first"},
 		rate={ascending="worst first",descending="best first"},
+		length={descending="longest first",ascending="shortest first"},
+		honor={descending="most honor first",ascending="least honor first"},
+		kb={descending="most killing blows first",ascending="fewest killing blows first"},
 	},
 	builds={
 		met={descending="most played first",ascending="fewest played first"},
@@ -1077,8 +1090,13 @@ local ASK_SORT_WORDS={
 
 local askSortHeld={}
 
-function A.askSortKnown(column)
-	return column=="met"or column=="rate"
+local ASK_SORT_FIELDS={met="met",rate="winRate",length="avgLength",honor="avgHonor",kb="avgKb"}
+
+function A.askSortKnown(column,key)
+	if ASK_SORT_FIELDS[column]==nil then
+		return false
+	end
+	return key==nil or key=="maps"or column=="met"or column=="rate"
 end
 
 function A.askSort(key)
@@ -1122,7 +1140,7 @@ function A.toggleAskSort(key,column)
 		askSortHeld[key]=nil
 		return A.askSort(key)
 	end
-	if not A.askSortKnown(column)then
+	if not A.askSortKnown(column,key)then
 		return A.askSort(key)
 	end
 	local held,ascending=A.askSort(key)
@@ -1170,7 +1188,7 @@ function A.askSorted(answer)
 	end
 
 	local column,ascending=A.askSort(answer.key)
-	local field=column=="rate"and"winRate"or"met"
+	local field=ASK_SORT_FIELDS[column]or"met"
 	table.sort(out,function(a,b)
 		local tierA,tierB=a.ranked~=false,b.ranked~=false
 		if tierA~=tierB then
@@ -1205,7 +1223,7 @@ function A.askSortLine(answer)
 	local column=A.askSort(answer.key)
 	local question=A.askQuestion(answer.key)
 	local heading=column
-	if question and(question.columns~=nil or answer.key=="comp")then
+	if(question and question.columns~=nil)or answer.key=="comp"or type(answer.columns)=="table"then
 		local columns=answer.key=="comp"and COMP_SORT_COLUMNS or A.askHeaderColumns(answer)or{}
 		for i=1,#columns do
 			if columns[i].sort==column then
@@ -1311,6 +1329,48 @@ function A.clickTableView(view)
 	return tableViewHeld
 end
 
+local worldViewHeld="zones"
+local killWindowHeld="all"
+
+function A.worldViewShown()
+	return worldViewHeld
+end
+
+function A.setWorldView(view)
+	if view=="zones"or view=="killed"then
+		worldViewHeld=view
+	end
+	return worldViewHeld
+end
+
+function A.killWindowShown()
+	return killWindowHeld
+end
+
+function A.setKillWindow(key)
+	if type(A.killWindowLabel)~="function"or A.killWindowLabel(key)==nil then
+		return false
+	end
+	killWindowHeld=key
+	return true
+end
+
+function A.clickWorldView(view)
+	A.setWorldView(view)
+	if type(A.refreshWindow)=="function"then
+		pcall(A.refreshWindow)
+	end
+	return worldViewHeld
+end
+
+function A.clickKillWindow(key)
+	A.setKillWindow(key)
+	if type(A.refreshWindow)=="function"then
+		pcall(A.refreshWindow)
+	end
+	return killWindowHeld
+end
+
 function A.storeMapsView(shown)
 	local db=A.db()
 	if type(db)~="table"or type(db.ui)~="table"then
@@ -1400,6 +1460,108 @@ function A.zonesAnswer(season,character,bound)
 	return answer
 end
 
+local KILLED_COLUMNS={
+	{key="cls",name="CLASS",eighths=1,align="LEFT"},
+	{key="kills",name="KILLS",eighths=0.75},
+	{key="outings",name="OUTINGS",eighths=0.75},
+	{key="zone",name="LAST ZONE",eighths=1.5,align="LEFT"},
+	{key="last",name="LAST MET",eighths=1},
+}
+
+function A.killedColumns()
+	local room=type(A.askTableWidth)=="function"and A.askTableWidth()or 0
+	local furniture=A.metric("rowLabelPad")*2+A.metric("rowCellGap")*#KILLED_COLUMNS
+	local columns={{key="name",name="PLAYER",metric="askName"}}
+	local used=0
+	for i=1,#KILLED_COLUMNS do
+		local held=KILLED_COLUMNS[i]
+		local width=math.max(math.floor(room*held.eighths/8),A.headerFloor(held.name))
+		columns[#columns+1]={key=held.key,name=held.name,metric="askRate",
+			align=held.align or"RIGHT",width=width}
+		used=used+width
+	end
+	columns[1].width=math.max(A.headerFloor("PLAYER"),room-furniture-used)
+	return columns
+end
+
+local function lastMetText(epoch,now)
+	local stamp=A.stampAt(epoch)
+	if stamp==nil then
+		return"-"
+	end
+	if type(A.dayKey)=="function"and A.dayKey(stamp)==A.dayKey(A.stampAt(now))then
+		return A.clockWords(stamp)or A.shortDay(stamp)or"-"
+	end
+	return A.shortDay(stamp)or"-"
+end
+
+function A.killedAnswer(key,season,character,bound,now)
+	now=type(now)=="number"and now or time()
+	local answer={key="killed",title="Most killed",group="MOST KILLED",noun={"player","players"},
+		columns=A.killedColumns(),rows={},under={},window=key}
+	local ok,rows,info=pcall(A.killedTally,key,season,character,bound,now)
+	if not ok or type(rows)~="table"then
+		answer.reason=UNREADABLE
+		return answer
+	end
+	for i=1,#rows do
+		local row=rows[i]
+		local name=row.name
+		if row.unnamed then
+			local class=A.readableString(row.className)
+			name=class and("Unnamed "..class:lower())or"Unnamed player"
+		end
+		answer.rows[i]={key=row.key,name=name,unnamed=row.unnamed or nil,
+			classToken=not row.unnamed and row.classToken or nil,openPlayer=row.guid,
+			met=row.kills,killCount=row.kills,outingCount=row.outings,
+			cls=A.readableString(row.className)or"-",kills=tostring(row.kills),
+			outings=tostring(row.outings),zone=row.zone or"-",last=lastMetText(row.lastEpoch,now)}
+	end
+	answer.read,answer.kills,answer.unnamed=info.read,info.kills,info.unnamed
+	answer.untimed,answer.undated=info.untimed,info.undated
+	if#answer.rows==0 then
+		answer.reason="no player killed in this window"
+	elseif info.unnamed>0 then
+		answer.note=("%d %s with no name read %s counted by class"):format(info.unnamed,
+			info.unnamed==1 and"row"or"rows",info.unnamed==1 and"is"or"are")
+	end
+	return answer
+end
+
+local KILLED_LINES=10
+
+function A.reportKilled(word)
+	if word~=nil then
+		if not A.setKillWindow(word)then
+			A.say(("unknown window %q: today, week, month or all, or click for the first named row"):format(word))
+			return
+		end
+		if type(A.refreshWindow)=="function"then
+			pcall(A.refreshWindow)
+		end
+	end
+	local key=A.killWindowShown()
+	local _,season,_,bound=A.formatScope("world")
+	local answer=A.killedAnswer(key,season,A.windowCharacter(),bound)
+	if answer.reason==UNREADABLE then
+		A.say("most killed: the outings could not be read")
+		return
+	end
+	A.say(("most killed, %s, over %d %s: %d %s, %d %s, %d counted by class, %d placed at the outing's end")
+		:format(A.killWindowLabel(key),answer.read or 0,answer.read==1 and"outing"or"outings",
+		answer.kills or 0,answer.kills==1 and"kill"or"kills",#answer.rows,
+		#answer.rows==1 and"player"or"players",answer.unnamed or 0,answer.untimed or 0))
+	for i=1,math.min(#answer.rows,KILLED_LINES)do
+		local row=answer.rows[i]
+		A.say(("  %d. %s, %s: %d %s over %d %s, last %s, %s"):format(i,row.name,row.cls,row.killCount,
+			row.killCount==1 and"kill"or"kills",row.outingCount,row.outingCount==1 and"outing"or"outings",
+			row.zone,row.last))
+	end
+	if#answer.rows>KILLED_LINES then
+		A.say(("  and %d more"):format(#answer.rows-KILLED_LINES))
+	end
+end
+
 local function bestFirst(a,b)
 	if a.winRate~=b.winRate then
 		return a.winRate>b.winRate
@@ -1410,10 +1572,86 @@ local function bestFirst(a,b)
 	return tostring(a.name)<tostring(b.name)
 end
 
-function A.mapsAnswer(format,season,character,bound)
-	local answer={key="maps",title="Maps",group="EVERY MAP",columns="askWhere",
+local MAP_AVERAGES={
+	{key="length",head="AVG LENGTH",field="avgLength"},
+	{key="honor",head="AVG HONOR",field="avgHonor"},
+	{key="kb",head="AVG KB",field="avgKb"},
+}
+
+local MAP_MEASURE_MARGIN=2
+
+function A.mapsColumnSet(averages,needs,room)
+	needs=type(needs)=="table"and needs or{}
+	local name,met,record,rate=A.askColumnShares(room)
+	local base=A.rowColumns("askWhere")
+	local wanted={}
+	for _,key in ipairs(type(averages)=="table"and averages or{})do
+		wanted[key]=true
+	end
+	local kept,widths={},{}
+	for i=1,#MAP_AVERAGES do
+		local held=MAP_AVERAGES[i]
+		if wanted[held.key]then
+			local need=type(needs[held.key])=="number"and needs[held.key]>0
+				and(math.ceil(needs[held.key])+MAP_MEASURE_MARGIN)or 0
+			kept[#kept+1]=held
+			widths[held.key]=math.max(A.headerFloor(held.head),need)
+		end
+	end
+	local recordFloor,gap,dropped=A.headerFloor(base[3].name),A.metric("rowCellGap"),{}
+	local taken
+	repeat
+		taken=0
+		for i=1,#kept do
+			taken=taken+widths[kept[i].key]+gap
+		end
+		if#kept>0 and record-taken<recordFloor then
+			dropped[#dropped+1]=kept[#kept].key
+			kept[#kept]=nil
+		else
+			break
+		end
+	until false
+	local columns,shares={},{name,met,record-taken,rate}
+	for i=1,#base do
+		local copy={}
+		for field,value in pairs(base[i])do
+			copy[field]=value
+		end
+		copy.width=shares[i]
+		columns[i]=copy
+	end
+	local keys={}
+	for i=1,#kept do
+		local held=kept[i]
+		keys[i]=held.key
+		columns[#columns+1]={key=held.key,name=held.head,metric="askRate",align="RIGHT",
+			sort=held.key,first="descending",width=widths[held.key]}
+	end
+	return columns,keys,dropped
+end
+
+local function mapMeans(entry,row)
+	if type(row)~="table"then
+		return
+	end
+	if(row.lengthCount or 0)>0 then
+		entry.avgLength=row.lengthTotal/row.lengthCount
+	end
+	if(row.honorCount or 0)>0 then
+		entry.avgHonor=row.honorTotal/row.honorCount
+	end
+	if(row.kbCount or 0)>0 then
+		entry.avgKb=row.kbTotal/row.kbCount
+	end
+end
+
+function A.mapsAnswer(format,season,character,bound,measure,room)
+	measure=type(measure)=="function"and measure or A.labelRoom
+	local answer={key="maps",title="Maps",group="EVERY MAP",
 		noun={"map","maps"},floorKind="maps",floorUnit="decided matches",
-		unit={"decided","decided"}}
+		unit={"decided","decided"},averages={},averagesDropped={}}
+	answer.columns=A.mapsColumnSet({},nil,room)
 	local ok,rows=false,nil
 	if type(A.mapTally)=="function"then
 		ok,rows=pcall(A.mapTally,format,season,character,bound)
@@ -1422,7 +1660,21 @@ function A.mapsAnswer(format,season,character,bound)
 		answer.reason,answer.rows,answer.under=UNREADABLE,{},{}
 		return answer
 	end
+	local byMap,holds={},{}
+	for i=1,#rows do
+		local row=rows[i]
+		byMap[row.map]=row
+		holds.length=holds.length or(row.lengthCount or 0)>0
+		holds.honor=holds.honor or row.honorAny==true
+		holds.kb=holds.kb or(row.kbCount or 0)>0
+	end
 	local ranked,under,_,floor=A.mapEntries(rows)
+	for i=1,#ranked do
+		mapMeans(ranked[i],byMap[ranked[i].key])
+	end
+	for i=1,#under do
+		mapMeans(under[i],byMap[under[i].key])
+	end
 	table.sort(ranked,bestFirst)
 	table.sort(under,underOrder)
 	local all={}
@@ -1446,6 +1698,21 @@ function A.mapsAnswer(format,season,character,bound)
 	if#all==0 then
 		answer.reason="no matches here yet"
 	end
+	local needs={}
+	for i=1,#MAP_AVERAGES do
+		local key=MAP_AVERAGES[i].key
+		if holds[key]then
+			answer.averages[#answer.averages+1]=key
+			for r=1,#all do
+				local wide=measure(ASK_CELL[key](all[r]))
+				if type(wide)=="number"and wide>(needs[key]or 0)then
+					needs[key]=wide
+				end
+			end
+		end
+	end
+	local columns,kept,dropped=A.mapsColumnSet(answer.averages,needs,room)
+	answer.columns,answer.averages,answer.averagesDropped=columns,kept,dropped
 	return answer
 end
 

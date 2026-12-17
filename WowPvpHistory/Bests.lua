@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -564,5 +564,202 @@ function A.reportMilestones(format)
 		:format(format and A.formatLabel(format)or"every format",#lines))
 	for i=1,#lines do
 		A.say("  "..lines[i])
+	end
+end
+
+local MEDAL_FORMATS={bg=true,rbg=true,blitz=true,["blitz-unrated"]=true}
+
+local NO_DEATHS_FLOOR=300
+
+local MEDALS={
+	{key="damage-lobby",field="damage",scope="lobby",name="Top damage",aside="in the lobby"},
+	{key="damage-team",field="damage",scope="team",name="Top damage",aside="on your team"},
+	{key="healing-lobby",field="healing",scope="lobby",name="Top healing",aside="in the lobby"},
+	{key="healing-team",field="healing",scope="team",name="Top healing",aside="on your team"},
+	{key="kb",field="killingBlows",scope="lobby",name="Most killing blows"},
+	{key="hk",field="honorableKills",scope="lobby",name="Most honorable kills"},
+	{key="no-deaths",field="deaths",scope="alive",name="No deaths"},
+}
+
+local function topOf(rows,own,field)
+	local mine=own[field]
+	if type(mine)~="number"or mine<=0 then
+		return false,false
+	end
+	local shared=false
+	for i=1,#rows do
+		local value=rows[i][field]
+		if rows[i]~=own and type(value)=="number"then
+			if value>mine then
+				return false,false
+			end
+			shared=shared or value==mine
+		end
+	end
+	return true,shared
+end
+
+function A.battlegroundMedals(record)
+	if type(record)~="table"or not MEDAL_FORMATS[record.format]then
+		return nil,"format"
+	end
+	local own=ownRow(record)
+	if own==nil then
+		return nil,"no-row"
+	end
+	if botVenue(record)then
+		return nil,"practice"
+	end
+	local lobby={}
+	for guid,p in pairs(record.participants)do
+		if type(guid)=="string"and type(p)=="table"then
+			lobby[#lobby+1]=p
+		end
+	end
+	local split,team=A.rosterSplit(record),nil
+	if type(split)=="table"then
+		team={}
+		for _,entry in ipairs(split.own)do
+			team[#team+1]=entry.p
+		end
+	end
+	local seconds=A.recordSeconds(record)
+	local out,lobbyTaken={},{}
+	for _,medal in ipairs(MEDALS)do
+		local taken,shared=false,false
+		if medal.scope=="lobby"then
+			taken,shared=topOf(lobby,own,medal.field)
+			lobbyTaken[medal.field]=taken
+		elseif medal.scope=="team"then
+			if team~=nil and not lobbyTaken[medal.field]then
+				taken,shared=topOf(team,own,medal.field)
+			end
+		else
+			taken=own.deaths==0 and seconds~=nil and seconds>=NO_DEATHS_FLOOR
+		end
+		if taken then
+			out[#out+1]={key=medal.key,name=medal.name,aside=medal.aside,shared=shared}
+		end
+	end
+	return out
+end
+
+function A.medalText(medal)
+	if type(medal)~="table"then
+		return nil
+	end
+	return medal.aside and(medal.name.." "..medal.aside)or medal.name
+end
+
+function A.medalKeys(medals)
+	local keys,ties={},{}
+	for _,medal in ipairs(type(medals)=="table"and medals or{})do
+		keys[#keys+1]=medal.key
+		if medal.shared then
+			ties[#ties+1]=medal.key
+		end
+	end
+	return#keys>0 and table.concat(keys,",")or nil,#ties>0 and table.concat(ties,",")or nil
+end
+
+function A.medalClause(medals)
+	if type(medals)~="table"or#medals==0 then
+		return nil
+	end
+	local parts={}
+	for i=1,#medals do
+		parts[i]=A.medalText(medals[i]):lower()..(medals[i].shared and" (shared)"or"")
+	end
+	return(#medals==1 and"Medal: "or"Medals: ")..table.concat(parts,", ").."."
+end
+
+local function medalsWalk(character,format)
+	local tally={battlegrounds=0,longEnough=0,rows={}}
+	local taken={}
+	local db=A.db()
+	if db and type(db.matches)=="table"then
+		for i=1,#db.matches do
+			local record=db.matches[i]
+			if type(record)=="table"and MEDAL_FORMATS[record.format]and A.recordInFormat(record,format)
+				and A.recordedBy(record,character)then
+				local medals=A.battlegroundMedals(record)
+				if medals~=nil then
+					tally.battlegrounds=tally.battlegrounds+1
+					local seconds=A.recordSeconds(record)
+					if seconds~=nil and seconds>=NO_DEATHS_FLOOR then
+						tally.longEnough=tally.longEnough+1
+					end
+					for _,medal in ipairs(medals)do
+						local held=taken[medal.key]or{count=0}
+						held.count=held.count+1
+						held.id=record.id
+						held.stamp=record.openedAt or record.completedAt or record.endedAt
+						taken[medal.key]=held
+					end
+				end
+			end
+		end
+	end
+	for _,medal in ipairs(MEDALS)do
+		local held=taken[medal.key]
+		local of=medal.scope=="alive"and tally.longEnough or tally.battlegrounds
+		tally.rows[#tally.rows+1]={key=medal.key,text=A.medalText(medal),
+			taken=held and held.count or 0,of=of,id=held and held.id or nil,
+			stamp=held and held.stamp or nil}
+	end
+	return tally
+end
+
+function A.medalTally(character,format)
+	return A.paintHeld("medals",medalsWalk,character,format)
+end
+
+local function medalRowText(row)
+	if row.taken==0 then
+		return row.text.."  none"
+	end
+	local share=row.of>0 and A.percentText(row.taken/row.of)or"-"
+	return("%s  %d, %s, last %s"):format(row.text,row.taken,share,A.stampWords(row.stamp)or"-")
+end
+
+function A.medalElements(character,format,room,height)
+	if format~=nil and not MEDAL_FORMATS[format]then
+		return{},nil
+	end
+	local tally=A.medalTally(character,format)
+	if format==nil and tally.battlegrounds==0 then
+		return{},tally
+	end
+	local count=tally.battlegrounds
+	local out={{detail={kind="specMetHead",key="MEDALS",
+		text=("%d %s"):format(count,count==1 and"battleground"or"battlegrounds"),
+		keyWidth=A.readingKeyColumn({"MEDALS"})},height=height,room=room}}
+	for _,row in ipairs(tally.rows)do
+		out[#out+1]={detail={kind="specMet",id=row.id,stay=true,text=medalRowText(row)},
+			height=height,room=room}
+	end
+	return out,tally
+end
+
+function A.reportMedals(format)
+	local character=A.windowCharacter()
+	if A.refuseUnstoredFormat(format,character)then
+		return
+	end
+	format=format or A.windowFormat()
+	if format~=nil and not MEDAL_FORMATS[format]then
+		A.say(("%s takes no medals: only a battleground does"):format(A.formatLabel(format)))
+		return
+	end
+	local ok,tally=pcall(A.medalTally,character,format)
+	if not ok then
+		A.say("the medals could not be read: "..tostring(tally))
+		return
+	end
+	A.say(("medals on %s, all time: %d battlegrounds, %d of them long enough for No deaths (matches against"
+		.." bots count toward none)")
+		:format(format and A.formatLabel(format)or"every format",tally.battlegrounds,tally.longEnough))
+	for _,row in ipairs(tally.rows)do
+		A.say("  "..medalRowText(row)..(row.id~=nil and(", #"..tostring(row.id))or""))
 	end
 end

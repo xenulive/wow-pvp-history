@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -35,6 +35,20 @@ local SEASON_NOT_WHOLE="a season is a whole number above zero"
 
 local function refuseUnread(word,usage)
 	A.say(("%q was not read, so nothing was done. %s"):format(tostring(word),usage))
+end
+
+local POINTER_REFUSALS={
+	["not-built"]="%s has not been drawn since this load, so nothing was done",
+	closed="%s is not open, so nothing was done",
+	["not-drawn"]="%s is not on screen, so nothing was done",
+	["no-mouse"]="%s takes no pointer, so a pointer over it shows no tooltip either",
+	["no-wheel"]="%s takes no wheel on this client, so nothing scrolled",
+	["no-player"]="%s has no player selected. /pvph window click players <who> selects one",
+	disabled="%s is disabled, so a click there does nothing either",
+}
+
+local function pointerRefused(reason,what)
+	A.say((POINTER_REFUSALS[reason]or"%s answered nothing, so nothing was done"):format(what))
 end
 
 local function reportLast(db)
@@ -499,6 +513,114 @@ local NOTES_CONTROLS={
 	end,
 }
 
+local NOTES_CLICKS={}
+
+local function notesClickHost(inWindow)
+	if inWindow then
+		local frame=A.playerWindowOf(A.notesSelected())
+		if frame==nil then
+			return nil,"the selected player has no window open. /pvph notes open opens it"
+		end
+		return frame
+	end
+	local host,why=A.notesPaneHost()
+	if host==nil then
+		return nil,why=="closed"and"the players window is not open. /pvph notes opens it"
+			or"the players window has no player selected. /pvph window click players <who> selects one"
+	end
+	return host
+end
+
+function NOTES_CLICKS.open(list)
+	if list[1]then
+		return("%q was not read, so nothing was done. /pvph notes open takes nothing after it"):format(list[1])
+	end
+	local outcome,reason=A.clickNotesButton("open")
+	if outcome=="clicked"then
+		return"the pane's Open window clicked"
+	end
+	return reason=="closed"and"the players window is not open, so nothing was clicked. /pvph notes opens it"
+		or"the pane draws no Open window, no player being selected, so nothing was clicked"
+end
+
+function NOTES_CLICKS.chip(list,inWindow)
+	local tag=table.concat(list," "):lower()
+	if tag==""then
+		return"/pvph notes chip <tag>  clicks the chip naming that tag: a held tag's comes off, an offered one is added"
+	end
+	local host,why=notesClickHost(inWindow)
+	if host==nil then
+		return why
+	end
+	if A.clickDossierChip(host,tag)=="clicked"then
+		return("the %s chip clicked"):format(tag)
+	end
+	return("no chip on screen reads %s, so nothing was clicked"):format(tag)
+end
+
+function NOTES_CLICKS.tagbox(list,inWindow)
+	local host,why=notesClickHost(inWindow)
+	if host==nil then
+		return why
+	end
+	local text=table.concat(list," ")
+	if A.fillDossierTagBox(host,text)~="filled"then
+		return"the tag box is not on screen, so nothing was typed into it"
+	end
+	return text==""and"the tag box is cleared"or("the tag box holds %q"):format(text)
+end
+
+function NOTES_CLICKS.step(list,inWindow)
+	local scale=list[1]and list[1]:lower()or nil
+	local usage="/pvph notes step <skill||attitude> <step>  clicks that step, as the pointer does; a click on the stored step clears it"
+	if(scale~="skill"and scale~="attitude")or list[2]==nil or list[3]~=nil then
+		return usage
+	end
+	local host,why=notesClickHost(inWindow)
+	if host==nil then
+		return why
+	end
+	local outcome,reason=A.clickDossierStep(host,scale,list[2])
+	if outcome=="clicked"then
+		return("the %s step %s clicked"):format(scale,list[2]:lower())
+	end
+	return reason=="unknown"and usage or("the %s steps are not on screen, so nothing was clicked"):format(scale)
+end
+
+function NOTES_CLICKS.window(list)
+	local verb=list[1]and list[1]:lower()or nil
+	if verb~="chip"and verb~="step"and verb~="tagbox"then
+		return"/pvph notes window <chip||step||tagbox> ...  the same click on the selected player's own window"
+	end
+	return NOTES_CLICKS[verb]({unpack(list,2)},true)
+end
+
+function NOTES_CLICKS.band(list)
+	local tag=table.concat(list," "):lower()
+	if tag==""then
+		return"/pvph notes band <tag>  clicks the roster band's chip for that tag, which takes it off the roster"
+	end
+	if A.clickRosterChip(tag)=="clicked"then
+		return("the roster band's %s chip clicked"):format(tag)
+	end
+	return("the roster band draws no %s chip, so nothing was clicked. /pvph notes #<id> scopes the list"):format(tag)
+end
+
+function NOTES_CLICKS.comment(list)
+	local n=wholeArgument(list[2])
+	if not(list[1]and list[1]:lower()=="remove")or n==nil or list[3]~=nil then
+		return"/pvph notes comment remove <n>  clicks the x on comment n of the selected player's window, counted from the top"
+	end
+	local frame,why=notesClickHost(true)
+	if frame==nil then
+		return why
+	end
+	if A.removeCommentRow(frame,n)=="clicked"then
+		return("comment %d's x clicked"):format(n)
+	end
+	return("the player window draws no comment %d, so nothing was clicked"):format(n)
+end
+
 local SCOREBOARD={
 	roster={name=true,damage=true,healing=true,kb=true,honor=true,dispels=true,
 		objective=true},
@@ -559,6 +681,15 @@ local function reportNotesWindow(word,rest)
 		A.say(said or refusal)
 		return
 	end
+	local click=key and NOTES_CLICKS[key]or nil
+	if click then
+		local list={}
+		for each in(rest or""):gmatch("%S+")do
+			list[#list+1]=each
+		end
+		A.say(click(list))
+		return
+	end
 	if word==nil then
 		if type(A.clearNotesScope)=="function"then
 			A.clearNotesScope()
@@ -588,15 +719,14 @@ local function reportNotesWindow(word,rest)
 		local id=A.matchIdFromWord(word)
 		if not id then
 			A.say(("unknown notes command %q. /pvph notes opens the index, notes last scopes to the "
-				.."newest match and notes #<id> to a named one, and sort, skill, attitude, format, side, rivals "
-				.."or search narrow the list"):format(word))
+				.."newest match and notes #<id> to a named one, sort, skill, attitude, format, side, rivals "
+				.."or search narrow the list, and open, chip, tagbox, step, window, band or comment click "
+				.."a control"):format(word))
 			return
 		end
 		record=A.match(id)
 		if not record then
-			local db=A.db()
-			A.say(("no stored match has id %s. %d recorded, ids run to %d"):format(tostring(id),
-				db and#db.matches or 0,db and(db.nextMatchId-1)or 0))
+			A.say(A.missingIdText(id))
 			return
 		end
 	end
@@ -1465,7 +1595,8 @@ local function reportAsk(format)
 	end
 end
 
-local ASK_SORT_WORDS={met="met",won="rate",default="default"}
+local ASK_SORT_WORDS={met="met",won="rate",length="length",honor="honor",kb="kb",
+	default="default"}
 
 local SPEC_SORT_WORDS={
 	spec="spec",
@@ -1474,7 +1605,8 @@ local SPEC_SORT_WORDS={
 	default="default",
 }
 
-local ASK_SORT_USAGE="/pvph ask sort <beats||where||worth||comp> <met||won||default>"
+local ASK_SORT_USAGE="/pvph ask sort <beats||where||worth||comp> <met||won||default>, "
+	.."or /pvph ask sort maps <met||won||length||honor||kb||default>"
 local ASK_SPECS_USAGE="/pvph ask specs <on||off>, or /pvph ask specs sort <spec||rounds-against||wl-against||"
 	.."won-against||rounds-with||wl-with||won-with||default>, held for this session"
 local ASK_UNDER_USAGE="/pvph ask under <on||off>   shows the rows under the floor for this session"
@@ -1495,11 +1627,21 @@ end
 
 local function reportAskSort(key,word)
 	local column=word and ASK_SORT_WORDS[word]or nil
-	if type(A.askQuestion)~="function"or A.askQuestion(key)==nil or column==nil then
+	local maps=key=="maps"and type(A.mapsAnswer)=="function"
+	if column==nil or type(A.askQuestion)~="function"or not(maps or A.askQuestion(key)~=nil)
+		or(column~="default"and not A.askSortKnown(column,key))then
 		A.say(ASK_SORT_USAGE)
 		return
 	end
 	local named,season,character,bound=askPopulationNow()
+	if maps then
+		A.toggleAskSort(key,column)
+		if type(A.refreshWindow)=="function"then
+			pcall(A.refreshWindow)
+		end
+		A.say(A.askSortLine(A.mapsAnswer(named,season,character,bound))or"the Maps view did not load")
+		return
+	end
 	local answer=drawnAnswer(A.askAnswer(key,named,season,character,bound),key,named,season,
 		character,bound)
 	A.toggleAskSort(key,column)
@@ -1557,6 +1699,9 @@ local function askStandIn()
 	if view=="zones"then
 		return"Where you fight"
 	end
+	if view=="killed"then
+		return"Most killed"
+	end
 	if view=="maps"then
 		return"the Maps view"
 	end
@@ -1613,6 +1758,12 @@ local function reportAskOpen(word)
 	local standIn=askStandIn()
 	if standIn~=nil then
 		A.say(("%s stands in place of the cards, so there is no card row to open or close"):format(standIn))
+		return
+	end
+	if word~=nil and word:lower()=="divider"then
+		local outcome=type(A.clickCompDivider)=="function"and A.clickCompDivider()or nil
+		A.say(outcome=="clicked"and"the comp table's divider clicked"
+			or"the comp table draws no divider on screen, so nothing was clicked")
 		return
 	end
 	local key=A.askShowing()
@@ -1843,19 +1994,26 @@ local WINDOW_ROW_PICKS={
 		local rounds=type(record.rounds)=="table"and#record.rounds or 0
 		return rounds>0 and rounds<6
 	end},
+	oldest={said="the History list draws no match row on this tab, so there is no oldest one",
+		test=function()return true end,fromEnd=true},
 }
 
 local function windowRowRecord(word,verb)
 	if word==nil then
 		A.say(("/pvph window %s <id||last>: a stored match's id, or last for the newest match row the "
 			.."History list draws. draw, typed and short pick the newest drawn as a draw, carrying a result "
-			.."entered by hand, or a shuffle storing fewer than six rounds"):format(verb))
+			.."entered by hand, or a shuffle storing fewer than six rounds, and oldest the oldest drawn")
+			:format(verb))
 		return nil
 	end
 	local wanted=WINDOW_ROW_PICKS[word:lower()]
 	if wanted then
 		local entries=A.drawnEntries()
-		for i=1,#entries do
+		local from,to,step=1,#entries,1
+		if wanted.fromEnd then
+			from,to,step=#entries,1,-1
+		end
+		for i=from,to,step do
 			local entry=entries[i]
 			if entry.kind=="match"and wanted.test(entry.subject)then
 				return entry.subject
@@ -1871,9 +2029,7 @@ local function windowRowRecord(word,verb)
 	end
 	local record=A.match(id)
 	if not record then
-		local db=A.db()
-		A.say(("no stored match has id %s. %d recorded, ids run to %d"):format(tostring(id),
-			db and#db.matches or 0,db and(db.nextMatchId-1)or 0))
+		A.say(A.missingIdText(id))
 		return nil
 	end
 	return record
@@ -1882,10 +2038,36 @@ end
 local MENU_WORDS={open=true,note=true,star=true,roster=true,print=true,talents=true,
 	compare=true,result=true}
 
+local function reportReasonPick(word,token)
+	local id=wholeArgument(word and word:match("^[#Ll]?(%d+)$"))
+	local tokens=A.manualReasons()
+	local chosen=token and token:lower()or nil
+	local known=chosen=="none"
+	for i=1,#tokens do
+		known=known or tokens[i]==chosen
+	end
+	if id==nil or not known then
+		A.say(("/pvph window menu <id> reason <%s||none>: a left-early entry's id, as /pvph left names it")
+			:format(table.concat(tokens,"||")))
+		return
+	end
+	if A.incompleteById(id)==nil then
+		A.say(("no left-early entry has id %d. /pvph left names them"):format(id))
+		return
+	end
+	if A.reasonMenuPick(id,chosen~="none"and chosen or nil,"word")then
+		A.say(("left-early entry %d: reason %s"):format(id,chosen))
+	end
+end
+
 local function reportWindowMenu(words)
 	if words[3]and words[3]:lower()=="close"then
 		local closed=type(A.closeRowMenus)=="function"and A.closeRowMenus()
 		A.say(closed and"menus closed"or"the client's menu manager did not answer, so nothing was closed")
+		return
+	end
+	if words[4]and words[4]:lower()=="reason"then
+		reportReasonPick(words[3],words[5])
 		return
 	end
 	local record=windowRowRecord(words[3],"menu")
@@ -1914,7 +2096,7 @@ local function reportWindowMenu(words)
 		return
 	end
 	if not MENU_WORDS[entryWord]then
-		A.say(("/pvph window menu %s takes open, note, star, roster, print, talents, compare or result <win||loss||draw>, and %q is none of them")
+		A.say(("/pvph window menu %s takes open, note, star, roster, print, talents, compare or result <win||loss||draw>, and %q is none of them. reason <token||none> takes a left-early entry's id")
 			:format(id,entryWord))
 		return
 	end
@@ -1987,7 +2169,7 @@ local function reportWindowHover(words)
 		A.say(("match %s is not drawn in the list, so there is no row to hover. /pvph show %s lists it")
 			:format(id,tostring(record.format or"all")))
 	elseif detail=="no-lines"then
-		A.say(("match %s is a duel, whose row draws no tooltip"):format(id))
+		A.say(("match %s (%s) draws no row tooltip"):format(id,A.formatLabel(record.format)))
 	else
 		A.say(("match %s: tooltip %s, %s"):format(id,tostring(outcome),tostring(detail)))
 	end
@@ -2004,11 +2186,33 @@ local function reportWindowDropdown(words)
 		A.say("the history window did not load, so it has no dropdown to open")
 		return
 	end
-	local outcome,detail=A.openWindowDropdown(which)
-	if outcome=="opened"then
+	if which=="stored"then
+		A.say(A.endDropdownHold()and"the stored character and scope draw again"
+			or"no typed pick was held, so the stored character and scope already draw")
+		return
+	end
+	local pick=words[4]and words[4]:lower()or nil
+	local outcome,detail
+	if pick~=nil then
+		local choice=pick=="fewest"and"fewest"or wholeArgument(pick,1,200)
+		if choice==nil then
+			A.say(("/pvph window dropdown %s <n||fewest>: a choice counted from the list's top, or fewest, and %q is neither")
+				:format(which,pick))
+			return
+		end
+		outcome,detail=A.pickWindowDropdown(which,choice)
+	else
+		outcome,detail=A.openWindowDropdown(which)
+	end
+	if outcome=="picked"then
+		A.say(("%s dropdown: picked %s%s"):format(which,detail,(which=="character"or which=="scope")
+			and", held for this session. /pvph window dropdown stored puts the stored one back"or""))
+	elseif outcome=="opened"then
 		A.say(("%s dropdown opened, %d rows"):format(which,detail))
+	elseif detail=="no-choice"then
+		A.say(("the %s dropdown holds no choice %s, so nothing was picked"):format(which,pick))
 	elseif detail=="unknown"then
-		A.say(("/pvph window dropdown takes character, scope, result or spec, and %q is none of them")
+		A.say(("/pvph window dropdown takes character, scope, result, spec or stored, and %q is none of them")
 			:format(which))
 	elseif detail=="closed"then
 		A.say("the history window is not open. /pvph show opens it")
@@ -2018,7 +2222,7 @@ local function reportWindowDropdown(words)
 end
 
 local TILE_WORDS={rate="WIN RATE",matches="MATCHES",mmr="MMR",length="AVG LENGTH",
-	last="LAST MATCH"}
+	last="LAST MATCH",rank="PVP RANK"}
 
 local function reportWindowTile(words)
 	local word=words[3]and words[3]:lower()or nil
@@ -2029,7 +2233,7 @@ local function reportWindowTile(words)
 	end
 	local label=TILE_WORDS[word]
 	if not label then
-		A.say(("/pvph window tile takes rate, matches, mmr, length or last, and %q is none of them")
+		A.say(("/pvph window tile takes rate, matches, mmr, length, last or rank, and %q is none of them")
 			:format(word))
 		return
 	end
@@ -2037,7 +2241,30 @@ local function reportWindowTile(words)
 		A.say("the history window did not load, so it has no card to hover")
 		return
 	end
-	local outcome,detail=A.showTileTooltipFor(label)
+	local after=words[4]and words[4]:lower()or nil
+	if after~=nil and after~="click"then
+		A.say(("/pvph window tile %s takes click or nothing after it, and %q is not click"):format(word,after))
+		return
+	end
+	if after=="click"then
+		local outcome,detail=A.clickTile(label)
+		if outcome=="clicked"then
+			A.say(("%s: card clicked, opening match %s"):format(label,A.matchIdText(detail)))
+		elseif detail=="closed"then
+			A.say("the history window is not open. /pvph show opens it")
+		elseif detail=="no-door"then
+			A.say(("%s opens nothing on this tab, so the click did nothing"):format(label))
+		else
+			A.say(("%s is not drawn on this tab"):format(label))
+		end
+		return
+	end
+	local outcome,detail
+	if word=="rank"then
+		outcome,detail=A.showRankTooltip()
+	else
+		outcome,detail=A.showTileTooltipFor(label)
+	end
 	if word=="rate"and outcome~="shown"and detail=="not-drawn"then
 		label="MATCHES WON"
 		outcome,detail=A.showTileTooltipFor(label)
@@ -2315,6 +2542,230 @@ local function reportWindowRect(words)
 		rect.width,rect.height))
 end
 
+local WHEEL_BOXES={list="the History list",ask="the Stats table",match="the newest match window"}
+
+local function reportWindowWheel(where,word,usage)
+	local notches=word~=nil and word:lower()=="bottom"and"bottom"or wholeArgument(word,-100,100)
+	if notches==nil then
+		A.say(usage)
+		return
+	end
+	if type(A.wheelWindowBox)~="function"then
+		A.say("the history window did not load, so there is no box to scroll")
+		return
+	end
+	local label=WHEEL_BOXES[where]
+	local outcome,detail=A.wheelWindowBox(where,notches)
+	if outcome=="scrolled"then
+		A.say(("%s: %d %s turned through its own wheel%s"):format(label,detail,detail==1 and"notch"or"notches",
+			notches=="bottom"and", to where it stops"or""))
+	elseif detail=="closed"then
+		A.say("the window is closed, so nothing is drawn and nothing scrolled. /pvph show opens it")
+	elseif detail=="body"then
+		A.say(("the window is not on the body that draws %s, so nothing scrolled"):format(label))
+	elseif detail=="no-window"then
+		A.say("no match window is open, so nothing scrolled. /pvph window menu last open opens one")
+	else
+		A.say(("%s is not drawn, so nothing scrolled"):format(label))
+	end
+end
+
+local HALF_WORDS={history="matches",stats="stats",players="players",settings="settings",
+	about="about"}
+
+local function reportWindowHalf(words)
+	local which=words[3]and words[3]:lower()or nil
+	local kind=which and HALF_WORDS[which]or nil
+	if kind==nil then
+		A.say(("/pvph window half takes history, stats, players, settings or about%s")
+			:format(which and(", and %q is none of them"):format(which)or""))
+		return
+	end
+	if type(A.clickHalfTab)~="function"then
+		A.say("the window geometry did not load, so there is no tab to click")
+		return
+	end
+	local outcome,why=A.clickHalfTab(kind)
+	if outcome=="clicked"then
+		A.say(("%s tab clicked"):format(which))
+	elseif why=="closed"then
+		A.say("neither half is open, so there is no tab to click. /pvph show opens the history window")
+	elseif why=="chosen"then
+		A.say(("the %s tab is the one on screen, which takes no click"):format(which))
+	else
+		A.say(("no %s tab is drawn under the half on screen"):format(which))
+	end
+end
+
+local function reportWindowSelect(words)
+	local record=windowRowRecord(words[3],"select")
+	if not record then
+		return
+	end
+	local id=A.matchIdText(record.id)
+	if type(A.clickHistoryRow)~="function"then
+		A.say("the match window did not load, so the row has no click")
+		return
+	end
+	local outcome,why=A.clickHistoryRow(record.id)
+	if outcome=="clicked"then
+		A.say(("match %s: row clicked, %d match %s open"):format(id,#A.matchWindowsOpen(),
+			#A.matchWindowsOpen()==1 and"window"or"windows"))
+	elseif why=="closed"then
+		A.say("the history window is not open. /pvph show opens it")
+	elseif why=="body"then
+		A.say("the window is not on its History body, so no row is drawn to click")
+	else
+		A.say(("match %s is not drawn in the list, so there is no row to click. /pvph window scroll list moves the list")
+			:format(id))
+	end
+end
+
+local FOCUS_BOXES={search="the History list's search box",note="the newest match window's note box",
+	player="the newest player window's note box",tag="the newest player window's tag box",
+	transfer="the transfer window's box"}
+
+local function reportWindowFocus(words)
+	local which=words[3]and words[3]:lower()or nil
+	if type(A.windowEntryBox)~="function"then
+		A.say("the match window did not load, so there is no box to focus")
+		return
+	end
+	if which==nil then
+		local cleared=0
+		for name in pairs(FOCUS_BOXES)do
+			local box=A.windowEntryBox(name)
+			if box~=nil and box:HasFocus()then
+				box:ClearFocus()
+				cleared=cleared+1
+			end
+		end
+		A.say(cleared>0 and"the keyboard is taken from the box"or"no box held the keyboard")
+		return
+	end
+	local label=FOCUS_BOXES[which]
+	if label==nil then
+		A.say(("/pvph window focus takes search, note, player, tag or transfer, and %q is none of them")
+			:format(which))
+		return
+	end
+	local box=A.windowEntryBox(which)
+	if box==nil or not box:IsVisible()then
+		A.say(("%s is not on screen, so nothing took the keyboard"):format(label))
+		return
+	end
+	box:SetFocus()
+	A.say(("%s: %s"):format(label,box.controlFocused and"holds the keyboard, its border lit"
+		or"the client gave it no keyboard"))
+end
+
+local function reportWindowType(words)
+	local which=words[3]and words[3]:lower()or nil
+	if which==nil or which=="search"or FOCUS_BOXES[which]==nil or words[4]==nil then
+		A.say("/pvph window type <note||player||tag||transfer> <text>")
+		return
+	end
+	local text=table.concat(words," ",4):match('^"(.*)"$')or table.concat(words," ",4)
+	local box=type(A.windowEntryBox)=="function"and A.windowEntryBox(which)or nil
+	if box==nil or not box:IsVisible()then
+		A.trace("box-type",{kind=which,outcome="refused",reason="not-drawn"},"ui")
+		A.say(("%s is not on screen, so nothing was typed"):format(FOCUS_BOXES[which]))
+		return
+	end
+	box:SetFocus()
+	box:SetText(text)
+	local changed=box:GetScript("OnTextChanged")
+	if changed then
+		changed(box,true)
+	end
+	A.trace("box-type",{kind=which,outcome="typed",chars=#text},"ui")
+	A.say(("%s holds %d %s, typed"):format(FOCUS_BOXES[which],#text,#text==1 and"character"or"characters"))
+end
+
+local function reportWindowCard(words)
+	local verb=words[3]and words[3]:lower()or nil
+	local key=words[4]and words[4]:lower()or nil
+	if verb==nil then
+		A.hideTooltip()
+		A.say("card hover hidden")
+		return
+	end
+	if(verb~="hover"and verb~="click")or key==nil then
+		A.say("/pvph window card takes hover or click and a card's key, beats, worth, comp or where, or dashed")
+		return
+	end
+	if type(A.touchAskCard)~="function"then
+		A.say("the history window did not load, so it has no card")
+		return
+	end
+	local outcome,detail=A.touchAskCard(key,verb=="click")
+	if outcome=="shown"then
+		A.say(("card %s: hover shown"):format(tostring(detail)))
+	elseif outcome=="no-hover"then
+		A.say(("card %s carries no hover"):format(tostring(detail)))
+	elseif outcome=="clicked"then
+		A.say(("card %s clicked"):format(tostring(detail)))
+	elseif detail=="closed"then
+		A.say("the history window is not open. /pvph show opens it")
+	else
+		A.say(("no %s card is drawn on this body"):format(key))
+	end
+end
+
+local function reportWindowCell(words)
+	if words[3]==nil then
+		A.hideTooltip()
+		A.say("cell hover hidden")
+		return
+	end
+	local row=wholeArgument(words[4],1,80)
+	if words[3]:lower()~="hover"or row==nil or words[5]==nil then
+		A.say("/pvph window cell hover <row> <heading>: a row naming a player, counted from the top, and a column's heading, DISP for one")
+		return
+	end
+	if type(A.hoverMatchCell)~="function"then
+		A.say("the match window did not load, so it has no cell to hover")
+		return
+	end
+	local heading=words[5]:upper()
+	local outcome,detail=A.hoverMatchCell(row,heading)
+	if outcome~=nil then
+		A.say(("row %d %s reads %q: %s"):format(row,heading,detail,
+			outcome=="shown"and"hover shown"or"no hover opens"))
+	elseif detail=="no-window"then
+		A.say("no match window is open, so there is no cell to hover. /pvph window menu last open opens one")
+	elseif detail=="no-column"then
+		A.say(("the newest match window draws no %s heading"):format(heading))
+	else
+		A.say(("the newest match window draws no row %d naming a player"):format(row))
+	end
+end
+
+local function reportWindowHeading(words)
+	if words[3]==nil then
+		A.hideTooltip()
+		A.say("heading hover hidden")
+		return
+	end
+	if words[3]:lower()~="hover"or words[4]==nil then
+		A.say("/pvph window heading hover <heading>: a heading over the lobby table, WITH, VS or ROUNDS for one")
+		return
+	end
+	if type(A.hoverLobbyHeading)~="function"then
+		A.say("the match window did not load, so it has no heading to hover")
+		return
+	end
+	local heading=words[4]:upper()
+	local outcome,why=A.hoverLobbyHeading(heading)
+	if outcome~=nil then
+		A.say(("%s: %s"):format(heading,outcome=="shown"and"hover shown"or"no hover opens"))
+	elseif why=="no-window"then
+		A.say("no match window is open, so there is no heading to hover. /pvph window menu last open opens one")
+	else
+		A.say(("the newest match window draws no %s heading over its lobby table"):format(heading))
+	end
+end
+
 local function reportWindow(word,words)
 	if type(A.geometryLines)~="function"then
 		A.say("the window geometry did not load, so it has no figures to state")
@@ -2365,6 +2816,11 @@ local function reportWindow(word,words)
 	if word=="scroll"then
 		local where=words[3]and words[3]:lower()or nil
 		local overviewUsage="/pvph window scroll overview [top|bottom]: the All tab's Stats page moved, or where it is"
+		local wheelUsage="/pvph window scroll list||ask||match <notches||bottom>: the wheel over the History list, the Stats table or the newest match window, down by that many notches, up for a negative count"
+		if where=="list"or where=="ask"or where=="match"then
+			reportWindowWheel(where,words[4],wheelUsage)
+			return
+		end
 		if where=="overview"then
 			local to=words[4]and words[4]:lower()or nil
 			if to~=nil and to~="top"and to~="bottom"then
@@ -2393,6 +2849,7 @@ local function reportWindow(word,words)
 		if where~="top"then
 			A.say("/pvph window scroll top: the History list back to its top")
 			A.say(overviewUsage)
+			A.say(wheelUsage)
 			return
 		end
 		if type(A.scrollListTop)~="function"then
@@ -2455,6 +2912,23 @@ local function reportWindow(word,words)
 			A.say(("/pvph window round [n]: a round from 1 to 6, and %q is not one"):format(words[3]))
 			return
 		end
+		if words[4]~=nil then
+			local mouse=words[5]and words[5]:lower()or nil
+			if mouse~=nil and mouse~="right"then
+				A.say("/pvph window round <n> click [right]: a left click on round n's card, or a right click")
+				return
+			end
+			local clicked,state=A.clickMatchRound(round,mouse=="right"and"RightButton"or"LeftButton")
+			if clicked then
+				A.say(("round %d: %s click on the %s card"):format(round,mouse or"left",tostring(state)))
+			elseif state=="no-window"then
+				A.say("no match window is open, so there is no round to click. /pvph window menu last open opens one")
+			else
+				A.say(("round %d's card takes no click in the newest match window, so nothing was written")
+					:format(round))
+			end
+			return
+		end
 		local outcome,detail=A.hoverMatchRound(round)
 		if outcome=="hidden"then
 			A.say("round hover hidden")
@@ -2509,6 +2983,41 @@ local function reportWindow(word,words)
 		return
 	end
 
+	if word=="half"then
+		reportWindowHalf(words)
+		return
+	end
+
+	if word=="select"then
+		reportWindowSelect(words)
+		return
+	end
+
+	if word=="focus"then
+		reportWindowFocus(words)
+		return
+	end
+
+	if word=="type"then
+		reportWindowType(words)
+		return
+	end
+
+	if word=="card"then
+		reportWindowCard(words)
+		return
+	end
+
+	if word=="cell"then
+		reportWindowCell(words)
+		return
+	end
+
+	if word=="heading"then
+		reportWindowHeading(words)
+		return
+	end
+
 	if word=="close"then
 		local matches=type(A.closeMatchWindows)=="function"and A.closeMatchWindows()or 0
 		local players=type(A.closePlayerWindows)=="function"and A.closePlayerWindows()or 0
@@ -2518,7 +3027,7 @@ local function reportWindow(word,words)
 	end
 
 	if word~=nil then
-		A.say(("/pvph window takes reset, size, scale, scroll, store, player, menu, hover, round, click, dropdown, tile, rect, grip, close or nothing, and %q is none of them")
+		A.say(("/pvph window takes reset, size, scale, scroll, store, player, menu, hover, round, click, dropdown, tile, rect, grip, half, select, focus, type, card, cell, heading, close or nothing, and %q is none of them")
 			:format(word))
 		return
 	end
@@ -3130,7 +3639,8 @@ local function reportCsvImport(forced)
 	end
 end
 
-local VIEW_WORDS={comps=true,specs=true,maps=true,bests=true,builds=true,ask=true}
+local VIEW_WORDS={comps=true,specs=true,maps=true,bests=true,builds=true,ask=true,
+	zones=true,killed=true}
 
 local CARD_WORDS={beats=true,where=true,worth=true,comp=true}
 
@@ -3260,7 +3770,8 @@ local function reportShowState(words)
 			:format(unknown[1]))
 		A.say("  tabs: all"..(#formats>0 and(", "..table.concat(formats,", "))or""))
 		A.say("  bodies: matches, stats. cards: beats, where, worth, comp; comps lights comp, specs opens "
-			.."the specs view, maps the Maps view, bests the Bests view and builds the Builds view. "
+			.."the specs view, maps the Maps view, bests the Bests view and builds the Builds view; on world, "
+			.."zones opens Where you fight and killed opens Most killed. "
 			.."scopes: season, season<n> for an earlier season, alltime, 180d, 90d, 30d, 7d, 3d, 1d")
 		return true
 	end
@@ -3279,12 +3790,21 @@ local function reportShowState(words)
 	local specs=shown.body=="stats"and type(A.specsShowing)=="function"and A.specsShowing()
 	if tableView=="zones"then
 		viewLabel="Stats, Where you fight"
+	elseif tableView=="killed"then
+		viewLabel=("Stats, Most killed (%s)"):format(type(A.killWindowLabel)=="function"
+			and A.killWindowLabel(A.killWindowShown())or"?")
 	elseif tableView=="bests"then
 		viewLabel="Stats, the Bests view"
 	elseif tableView=="builds"then
 		viewLabel="Stats, the Builds view"
 	elseif maps then
-		viewLabel="Stats, the Maps view"
+		local averages,dropped=nil,nil
+		if type(A.mapsColumnsDrawn)=="function"then
+			averages,dropped=A.mapsColumnsDrawn()
+		end
+		viewLabel=("Stats, the Maps view (averages %s, dropped %s)"):format(
+			(averages==nil or averages=="")and"none"or averages,
+			(dropped==nil or dropped=="")and"none"or dropped)
 	elseif overview then
 		viewLabel="Stats, every format"
 	elseif specs then
@@ -3351,7 +3871,7 @@ local function appearanceLabel(name)
 	return tostring(name)
 end
 
-local function reportAppearance(word,pairWord)
+local function reportAppearance(word,pairWord,tryWord)
 	if word=="colors"then
 		local choices=A.resultPairChoices()
 		local labels,names={},{}
@@ -3394,11 +3914,27 @@ local function reportAppearance(word,pairWord)
 		return
 	end
 	local look=word and looks[word]
+	if word=="text"and pairWord=="try"then
+		if tryWord~="large"and tryWord~="normal"and tryWord~="stored"then
+			A.say("/pvph appearance text try takes large, normal or stored")
+			return
+		end
+		local held=nil
+		if tryWord~="stored"then
+			held=tryWord=="large"
+		end
+		A.tryLargeText(held)
+		A.say(tryWord=="stored"
+			and("the list text is back on its stored setting: %s"):format(A.largeText()and"large"or"normal")
+			or("the list text is %s for this session"):format(tryWord))
+		return
+	end
 	if look then
 		if pairWord==nil then
 			A.say(("%s %s %s"):format(look.what,look.is,look.get()and look.on or look.off))
 		elseif pairWord~=look.on and pairWord~=look.off then
-			A.say(("unknown %s %q. %s or %s"):format(word,pairWord,look.on,look.off))
+			A.say(("unknown %s %q. %s%s or %s"):format(word,pairWord,look.on,
+				word=="text"and(", "..look.off)or"",word=="text"and"try"or look.off))
 		elseif not look.set(pairWord==look.on,"typed")and(look.get()==true)~=(pairWord==look.on)then
 			A.say("no database, so the setting could not be stored")
 		else
@@ -3436,9 +3972,72 @@ local function reportAppearance(word,pairWord)
 	end
 end
 
+local OPTIONS_CLICKS={erase="Erase",store="Open beside Read the state of the store",
+	backup="Back up now",readcopy="Read the chosen copy",paste="Paste beside Your settings alone"}
+
+local function reportOptionsPointer(word,target)
+	if word=="click"then
+		if target=="cancel"then
+			if A.cancelTransfer()=="closed"then
+				A.say("the confirming window is closed and nothing was confirmed")
+			else
+				pointerRefused("not-drawn","the confirming window")
+			end
+			return
+		end
+		if target=="readpaste"then
+			local outcome,reason=A.readTransferPaste()
+			if outcome=="clicked"then
+				A.say("Read the paste clicked")
+			elseif reason=="would-write"then
+				A.say("the paste window's button would write what was read, so it was not pressed")
+			else
+				pointerRefused(reason,"the paste window's Read the paste button")
+			end
+			return
+		end
+		if OPTIONS_CLICKS[target]==nil then
+			A.say("/pvph options click takes erase, cancel, readpaste, store, backup, readcopy or paste")
+			return
+		end
+		local outcome,reason=A.optionsClick(target)
+		if outcome=="clicked"then
+			A.say(("%s clicked"):format(OPTIONS_CLICKS[target]))
+		else
+			pointerRefused(reason,OPTIONS_CLICKS[target])
+		end
+		return
+	end
+	if word=="hover"then
+		local outcome,reason=A.optionsHover(target)
+		if outcome=="hidden"then
+			A.say("the settings row tooltip is down")
+		elseif outcome=="shown"then
+			A.say(("the %s row's tooltip shown"):format(target))
+		elseif reason=="unknown"then
+			A.say(("no settings row is keyed %q. A row's key is its switch's name, overlaycombat for Hide in combat")
+				:format(target))
+		else
+			pointerRefused(reason,("the %s row"):format(target))
+		end
+		return
+	end
+	local notches=(target=="top"or target=="bottom")and target or wholeArgument(target,-200,200)
+	if notches==nil or notches==0 then
+		A.say("/pvph options scroll takes a count of notches, down where positive and up where negative, or top or bottom")
+		return
+	end
+	local outcome,offset,range=A.optionsScroll(notches)
+	if outcome=="scrolled"then
+		A.say(("the settings pane is at offset %s of a range of %s"):format(A.unitFigure(offset),A.unitFigure(range)))
+	else
+		pointerRefused(offset,"the settings pane")
+	end
+end
+
 local function reportOptions(word,target,tail)
 	if word=="client"then
-		local opened,why=A.openOptions()
+		local opened,why=A.openOptions("command")
 		if opened then
 			return
 		end
@@ -3485,6 +4084,37 @@ local function reportOptions(word,target,tail)
 		return
 	end
 
+	if word=="switch"then
+		local state=tail and tail:lower():match("^%S+%s+(%S+)$")or nil
+		if target==nil or(state~="on"and state~="off"and state~="back")then
+			A.say("/pvph options switch <key> <on||off||back>")
+			return
+		end
+		local outcome,now=A.optionsSwitch(target,state)
+		local db=A.db()
+		local held=type(db)=="table"and type(db.ui)=="table"and type(db.ui.switchPutBack)=="table"
+			and next(db.ui.switchPutBack)~=nil
+		A.trace("options-switch",{key=target,state=state,outcome=outcome,
+			to=outcome=="clicked"and now or nil,reason=outcome~="clicked"and now or nil,held=held},"ui")
+		if outcome=="clicked"then
+			A.say(("the %s switch reads %s%s"):format(target,now,
+				state=="back"and", the value it held before"or". /pvph options switch "..target.." back writes the value before back"))
+		elseif now=="unknown"then
+			A.say(("no settings switch is keyed %q. A switch's key is its name, denserows for Dense rows")
+				:format(target))
+		elseif now=="nothing-held"then
+			A.say(("the %s switch holds no value from before, so nothing was written"):format(target))
+		else
+			pointerRefused(now,("the %s switch"):format(target))
+		end
+		return
+	end
+
+	if word=="click"or word=="hover"or word=="scroll"then
+		reportOptionsPointer(word,target)
+		return
+	end
+
 	local sections=type(A.optionsSections)=="function"and A.optionsSections()or{}
 	if word~=nil then
 		local known=false
@@ -3506,8 +4136,8 @@ local function reportOptions(word,target,tail)
 			end
 			return
 		end
-		A.say(("unknown options command %q. client opens the game's own panel, find, slot and close "
-			.."work on the open settings, and a page opens the settings on it: %s")
+		A.say(("unknown options command %q. client opens the game's own panel, find, slot, close, "
+			.."click, switch, hover and scroll work on the open settings, and a page opens the settings on it: %s")
 			:format(word,table.concat(sections,", ")))
 		return
 	end
@@ -3545,7 +4175,7 @@ local function minimapShownText(state)
 	return state.built and"shown"or"shown, not built"
 end
 
-local function reportMinimap(word)
+local function reportMinimap(word,side)
 	local state=A.minimapState()
 
 	if not state.available then
@@ -3578,8 +4208,28 @@ local function reportMinimap(word)
 		return
 	end
 
+	if word=="hover"then
+		local outcome=A.hoverMinimapButton(false)
+		A.say(outcome=="shown"and"minimap button tooltip shown"
+			or"the minimap button is not on screen, so it has no tooltip to show")
+		return
+	end
+
+	if word=="click"then
+		if side~=nil and side~="right"then
+			A.say("/pvph minimap click takes right, or nothing for a left click")
+			return
+		end
+		if A.clickMinimapButton(side=="right")=="clicked"then
+			A.say(side and"minimap button right-clicked"or"minimap button clicked")
+		else
+			pointerRefused("not-drawn","the minimap button")
+		end
+		return
+	end
+
 	if word then
-		A.say(("unknown minimap command %q. show, hide, reset or where"):format(word))
+		A.say(("unknown minimap command %q. show, hide, reset, where, hover or click"):format(word))
 		return
 	end
 
@@ -3736,9 +4386,43 @@ local function reportGroupNotes(word)
 	end
 end
 
-local function reportAnnounceFigure(word,figure)
+local function reportAnnounceFigure(word,figure,extra)
 	local time=word=="time"
 	local opacity=word=="opacity"
+
+	if time and figure~=nil and figure:lower()=="try"then
+		local how=extra and extra:lower()or nil
+		local min,max,step=A.announceTimeRange()
+		if how=="stored"then
+			A.tryAnnounceTime(nil)
+			A.say(("the announcement time is back on its stored figure: %d seconds"):format(A.announceTime()))
+			return
+		end
+		local was=A.announceTime()
+		local want=decimalArgument(extra)
+		if want==nil or not A.tryAnnounceTime(want)then
+			A.say(("/pvph announce time try takes %d to %d in steps of %d, or stored"):format(min,max,step))
+			return
+		end
+		A.say(("the announcement stays up for %d seconds for this session, from %d seconds")
+			:format(A.announceTime(),was))
+		return
+	end
+
+	local press=time and figure~=nil and figure:lower()or nil
+	if press=="minus"or press=="plus"then
+		local outcome=type(A.optionsStep)=="function"and A.optionsStep("announceTime",press)or"not-built"
+		if outcome=="clicked"then
+			A.say(("Shown for's %s clicked: the announcement stays up for %d seconds"):format(press,A.announceTime()))
+		elseif outcome=="refused"then
+			A.say(("Shown for's %s is disabled at %d seconds, so nothing was clicked"):format(press,A.announceTime()))
+		elseif outcome=="not-drawn"then
+			A.say("the Shown for row is not on the page showing. /pvph options alerts opens its page")
+		else
+			A.say("the settings are not open, so Shown for has no button to click. /pvph options alerts opens them")
+		end
+		return
+	end
 
 	local min,max,step,was
 	if time then
@@ -3921,14 +4605,27 @@ local function reportAnnounceReading(word,how)
 	A.say(("%s %s, from %s%s"):format(reading.said,how,was and"on"or"off",parent))
 end
 
-local function reportAnnounce(word,figure)
+local function reportAnnounce(word,figure,extra)
 	if word=="lock"or word=="unlock"then
 		reportAnnounceLock(word,figure and figure:lower()or nil)
 		return
 	end
 
 	if word=="time"or word=="size"or word=="opacity"then
-		reportAnnounceFigure(word,figure)
+		reportAnnounceFigure(word,figure,extra)
+		return
+	end
+
+	if word=="try"then
+		local how=figure and figure:lower()or nil
+		if how~="off"and how~="stored"then
+			A.say(how==nil and"/pvph announce try takes off or stored"
+				or("/pvph announce try takes off or stored, and %q is neither"):format(figure))
+			return
+		end
+		A.tryAnnounceOff(how=="off")
+		A.say(how=="off"and"the roster announcement is off for this session"
+			or("the roster announcement is back on its stored switch: %s"):format(A.announceEnabled()and"on"or"off"))
 		return
 	end
 
@@ -4021,7 +4718,7 @@ local function reportAnnounce(word,figure)
 
 	if word then
 		A.say(("unknown announce command %q. on, off, preview, reset, last, time, size, opacity, shape, "
-			.."crowd, comp, rematch, lock or unlock"):format(word))
+			.."crowd, comp, rematch, lock, unlock or try"):format(word))
 		return
 	end
 
@@ -4198,6 +4895,21 @@ local function reportOverlay(word,figure,extra)
 		return
 	end
 
+	if word=="try"then
+		if figure==nil then
+			A.say("/pvph overlay try takes off or stored")
+			return
+		end
+		if second~="off"and second~="stored"then
+			A.say(("/pvph overlay try takes off or stored, and %q is neither"):format(figure))
+			return
+		end
+		A.tryOverlayOff(second=="off")
+		A.say(second=="off"and"the results overlay is off for this session"
+			or("the results overlay is back on its stored switch: %s"):format(A.overlayEnabled()and"on"or"off"))
+		return
+	end
+
 	if word=="hover"then
 		if second=="off"then
 			A.overlayHover(nil)
@@ -4227,7 +4939,7 @@ local function reportOverlay(word,figure,extra)
 		return
 	end
 
-	A.say(("unknown overlay command %q. on, off, count, opacity, combat, two, preview or hover"):format(word))
+	A.say(("unknown overlay command %q. on, off, count, opacity, combat, two, preview, hover or try"):format(word))
 end
 
 local function reportTally(word)
@@ -4683,8 +5395,26 @@ local function reportDebug(word,one,two,words)
 		return
 	end
 
+	if word=="taint"then
+		A.taintTest(one and one:lower()or nil)
+		return
+	end
+
 	if word=="export"then
 		A.openDebugExport()
+		return
+	end
+
+	if word=="try"then
+		local how=one and one:lower()or nil
+		if how~="off"and how~="stored"then
+			A.say(how==nil and"/pvph debug try takes off or stored"
+				or("/pvph debug try takes off or stored, and %q is neither"):format(one))
+			return
+		end
+		A.tryDebugOff(how=="off")
+		A.say(how=="off"and"the debug ring is off for this session"
+			or("the debug ring is back on its stored switch: %s"):format(A.debugEnabled()and"on"or"off"))
 		return
 	end
 
@@ -4704,6 +5434,16 @@ local function reportDebug(word,one,two,words)
 			A.say("the debug ring is off, and the staged fault panel is an instrument. /pvph debug on first")
 			return
 		end
+		if one~=nil then
+			if one:lower()~="copy"then
+				A.say("/pvph debug fault takes copy, or nothing to stand or take down the panel")
+			elseif A.clickNotesButton("copy")=="clicked"then
+				A.say("Copy a report clicked")
+			else
+				pointerRefused("not-drawn","the fault panel's Copy a report")
+			end
+			return
+		end
 		local _,outcome=A.stageNotesFault()
 		A.say(outcome)
 		return
@@ -4719,6 +5459,17 @@ local function reportDebug(word,one,two,words)
 	end
 
 	if word=="sandbox"then
+		if one~=nil then
+			if one:lower()~="end"then
+				A.say("/pvph debug sandbox takes end, or nothing to start the sandbox")
+				return
+			end
+			local ended=A.endSandbox()
+			A.trace("sandbox",{state=ended and"ended"or"refused",reason=ended and"typed"or"no-sandbox"},"data")
+			A.say(ended and"sandbox: ended, and the window reads your saved history again"
+				or"sandbox: none is up, so nothing was ended")
+			return
+		end
 		local refusal=A.fixtureRefusal(0)
 		if refusal~=nil and refusal~="too-many"then
 			A.trace("sandbox",{state="refused",reason=refusal},"data")
@@ -4778,7 +5529,7 @@ local function reportDebug(word,one,two,words)
 	end
 
 	if word then
-		A.say(("unknown debug command %q. on, off, text, show, clear, export, fault, fixture, sandbox or ceiling; "
+		A.say(("unknown debug command %q. on, off, try, text, show, clear, export, fault, taint, fixture, sandbox or ceiling; "
 			.."in the sandbox announce, tooltip, group or gates"):format(word))
 		return
 	end
@@ -4798,7 +5549,7 @@ local USAGE={
 	"/pvph show [id]      the same window, on one match when an id is given. last is the newest,",
 	"                     last <format> the newest of one format, world among them",
 	"/pvph show <words>   on a tab, a half, a card and a scope: all or a format, matches stats,",
-	"                     beats where worth comp (comps specs maps bests builds ask), season season<n> alltime",
+	"                     beats where worth comp (comps specs maps bests builds zones killed ask), season season<n> alltime",
 	"                     180d 90d 30d 7d 3d 1d, in any order",
 	"/pvph status         what is held: version, counts, the last match, the drops",
 	"/pvph options        the settings, and closes them from there. client opens the game's own panel",
@@ -4809,16 +5560,24 @@ local USAGE={
 	"/pvph options close  closes the window from the settings, as Escape does",
 	"/pvph options find [words]  sets the settings' find box for this session; bare clears it",
 	"/pvph options slot <latest||pinned>  the copy the restore card reads, for this session",
+	"/pvph options click <erase||cancel||readpaste||store||backup||readcopy||paste>  presses that settings button as a click does; cancel closes the transfer window unconfirmed and readpaste presses its Read the paste, never a write",
+	"/pvph options switch <key> <on||off||back>  turns that settings switch as a click does and keeps the value before; back writes that value back",
+	"/pvph options hover [row]  shows a settings row's tooltip as the pointer does, the row named by its switch's key; bare takes it down",
+	"/pvph options scroll <n||top||bottom>  turns the wheel over the settings pane, n notches down or a negative n up",
+	"/pvph settings       the same word as options, its page, close, find and slot included",
 	"/pvph about          the window on its About tab: the name, the version and the license",
 	"/pvph about copy     the About tab with the website's copy box open",
 	"/pvph appearance     which appearance draws. game or dark holds one for this session, stored ends it",
 	"/pvph appearance colors [green||blue||white]  the win and loss colors; bare names the choice",
 	"/pvph appearance text [large||normal]  Large text, the list text one size up; bare names it",
+	"                     text try large or normal holds one for this session; text try stored ends it",
 	"/pvph appearance rows [dense||normal]  Dense rows, the list rows two thirds as tall; bare names it",
 	"/pvph appearance realms [on||off]  Realm names beside names in lists and chat lines; bare names it",
 	"/pvph appearance clock [game||24||12]  the clock every time draws in; bare names it",
 	"/pvph tab            whether the window opens on the tab last selected. remember or all",
-	"/pvph minimap        show or hide the minimap button. reset puts it back, where says where it sits",
+	"/pvph minimap        show or hide the minimap button. reset puts it back, where says where it sits,",
+	"                     hover shows its tooltip as a pointer would",
+	"                     click [right] presses it as a left or a right click does",
 	"/pvph alert          name who in a group or a finished match is already in the history",
 	"/pvph login          name the loaded version at every load. on or off",
 	"/pvph groupnotes     show the rating and the note on who joins, under the alerts",
@@ -4834,6 +5593,9 @@ local USAGE={
 	"                     comp on or off warns of the other team's classes when you lose to them",
 	"                     rematch on or off says when the other team played you earlier this sitting",
 	"                     lock or unlock holds one for this session, lock stored ends it",
+	"                     try off holds the switch off for this session; try stored ends it",
+	"                     time try [2-30] holds a time for this session; time try stored ends it",
+	"                     time minus or plus clicks the Shown for row's button as a pointer would",
 	"/pvph overlay        a bar of the newest results of the format last played. on or off;",
 	"                     bare prints the settings and the ids it draws, newest first",
 	"                     count <4-10> how many; opacity <0-100> how dark the background is",
@@ -4843,6 +5605,7 @@ local USAGE={
 	"                     preview <format> holds it on that stored format for this session;",
 	"                     preview opacity <0-100> draws the background so for this session",
 	"                     hover <n> shows tile n's tooltip as a pointer would; hover off hides it",
+	"                     try off holds the switch off for this session; try stored ends it",
 	"/pvph tally          the round strip in a Solo Shuffle. on or off; bare prints its state",
 	"                     preview holds a sample up until typed again; reset puts it back",
 	"                     lock or unlock keeps it in place or lets it be dragged",
@@ -4852,6 +5615,7 @@ local USAGE={
 	"                     bare prints its state. preview holds a sample up until typed again;",
 	"                     lock or unlock keeps it in place or lets it be dragged; reset puts it back",
 	"                     seconds [2-30] how long it stays up; bare seconds reads it",
+	"                     seconds try [2-30] holds a time for this session; seconds try stored ends it",
 	"/pvph sound <bad||best||saved> [on||off]  a sound when somebody at the worst skill or attitude arrives, a best falls or a",
 	"                     match is saved. The word alone plays it once; bare reads all three",
 	"/pvph aftermatch     open the match's window once its instance is left. on or off; bare reads it",
@@ -4870,6 +5634,8 @@ local USAGE={
 	"/pvph hold           hold the exit while the scoreboard is read. on or off;",
 	"                     preview saving [seconds], saved or off draws its cover for this session",
 	"/pvph debug          record what the addon decides. on or off, show [cat] [n], clear [cat], export, fault",
+	"                     fault copy presses the staged fault panel's Copy a report as a click does",
+	"                     try off holds the ring off for this session; try stored ends it",
 	"/pvph debug text     show the harvest reading and the decoded columns on a match",
 	"/pvph repaint        the newest switch's timing. full or lean sets how a switch repaints",
 	"/pvph perf           what the addon takes of each frame, from the client's profiler",
@@ -4878,6 +5644,7 @@ local USAGE={
 	"/pvph search <text>  narrow the match list to names, specs or a map; commas join terms, - excludes, * is starred. No text clears it",
 	"/pvph filter result <all||won||lost||even||starred>  narrow the match list by result or to starred matches; all widens it again",
 	"/pvph filter remember <on||off>  whether the search and the filters are kept for the next load",
+	"                     remember try off keeps nothing for this session; remember try stored ends it",
 	"/pvph filter follow <on||off>  whether the strip, the graph and Stats read only what the search and filters leave",
 	"/pvph star [id]  star or unstar one match; alone, lists the starred matches",
 	"/pvph filter spec <spec||all>  narrow it to the spec you played. /pvph filter prints the choices and the count",
@@ -4888,11 +5655,14 @@ local USAGE={
 	"/pvph comps pairs [fmt] [n] | trios [fmt]  the enemy pairs, and the window on Pairs or back for this session; nothing is stored",
 	"/pvph bests [fmt]    your bests per spec on a tab: damage, healing, peak rating and MMR, fastest win",
 	"/pvph milestones [fmt]  your milestones on a tab, newest first: round match counts, longest win streaks, first wins against a comp",
+	"/pvph medals [fmt]   your battleground medals on a tab: times taken, share and the last match for each",
+	"/pvph killed [today||week||month||all]  the players you killed most in World PvP over a window, held for this session",
+	"/pvph killed click  opens the first named Most killed row's player, as a click on the row does",
 	"/pvph partners [fmt]  who you queued with on an arena tab: matches, won-lost, rating change and the last day",
 	"/pvph ask [format]   the cards the Stats half draws on that tab, over the stored scope",
 	"/pvph ask sort <card> <met||won||default>  reorder one card's table, as a header click does",
-	"/pvph ask open [n]   open row n of the lit card's table; no number closes it; refused under Where you fight, Maps, Bests, Builds or the All overview",
-	"/pvph ask under <on||off>  show the rows under the floor after the ranked rows, for this session; refused under Where you fight, Maps, Bests, Builds or the All overview",
+	"/pvph ask open [n||divider]  open row n of the lit card's table; divider clicks the comp table's divider; no number closes it; refused under Where you fight, Most killed, Maps, Bests, Builds or the All overview",
+	"/pvph ask under <on||off>  show the rows under the floor after the ranked rows, for this session; refused under Where you fight, Most killed, Maps, Bests, Builds or the All overview",
 	"/pvph ask specs <on||off>  the specs view in place of the cards, for this session",
 	"/pvph ask specs sort <column>  reorder the specs view, as a header click does",
 	"/pvph fold <graph||details> <open||shut>  fold for this session; nothing is stored",
@@ -4900,13 +5670,16 @@ local USAGE={
 	"/pvph graph mmr <on||off>  whether the Stats graph draws the gray MMR line; bare prints the switch",
 	"/pvph session [<n> <open||shut>]  each History session's key, count and fold, on All the grid lines drawn; n counts from the newest, held for this session",
 	"/pvph session recap [format]  the newest session's record, rating, best win, worst comp met and who you played most with",
+	"/pvph session recap hover [cell]  shows a recap cell's comp tooltip as the pointer does, best or worst on retail; bare takes it down",
 	"/pvph finder [on||off||dock||undock||reset]  the group finder's season tooltip; all but reset hold for the session",
 	"/pvph tiers          each rated format's PvP tiers and the rating each starts at",
 	"/pvph builds         the talent window's PvPHistory Builds window for your active spec: each build's share, win rate, rating change and marks",
+	"/pvph builds click   presses the PvPHistory Builds button on the Talents tab, as a click does",
 	"/pvph goal [<played> [won]||off]  the weekly goal of rated matches to play and win, 1 to 50 each;",
 	"                     bare reads it and this week's count, off removes it, and a played figure",
 	"                     alone clears the won one",
 	"/pvph lastweek       last week's rated and unrated matches, rating changes and World PvP outings on this character",
+	"/pvph rank           on Forever, your PvP rank and the points toward the next, and the week's honor and honor per hour",
 	"/pvph region [fmt]   what the summary strip and graph work out to, block by block",
 	"/pvph region list    the match list's edges and where each drawn element stands",
 	"/pvph region band    where the History search box, its count and the three filters stand",
@@ -4922,6 +5695,7 @@ local USAGE={
 	"/pvph window scroll overview [top|bottom]  the All tab's Stats page moved to its top or bottom, or where it is. Holds nothing and stores nothing",
 	"/pvph window store   the store panel. window player <who> opens that player's window",
 	"/pvph window menu <id||last||draw||typed||short> [open||note||star||roster||print||talents||compare||result <win||loss||draw>]  a match row's menu, or one entry of it. menu close closes an open menu",
+	"/pvph window menu <id> reason <token||none>  picks from a left-early row's Set a reason menu, the id the entry's own",
 	"/pvph window hover [<id||last||draw||typed||short||left>]  the Shift tooltip on a match row where it is drawn; left takes the newest left-early row. No id hides it",
 	"/pvph compare        the matches picked for comparing: count, format, base, each id in column order, and the boxes the last list paint drew",
 	"/pvph compare add <id||last [n]>  pick a match; last n is the nth newest on the tab. remove <id> and clear take them out",
@@ -4929,9 +5703,21 @@ local USAGE={
 	"/pvph compare open   the Compare window over the picked matches. close shuts it and keeps them",
 	"/pvph compare tab <figures||rounds>  open the Compare window's Figures tab or its second tab, Rounds and lobby or Lobby",
 	"/pvph compare base <id>  make a picked match the base. rows prints each drawn row, its values, the best, each difference, the SAME IN ALL line, and on the second tab the rounds and each lobby row",
+	"/pvph compare scroll <n>  turns the wheel over the Lobby table, n notches down or a negative n up",
 	"/pvph window round [n]  the hover over round n's card in the newest match window. No number hides it",
+	"/pvph window round <n> click [right]  a click on round n's card: an open round takes won, or lost with right, and a typed one clears. It writes to the stored match",
 	"/pvph window dropdown [character||scope||result||spec]  open that dropdown's list. No word closes it",
-	"/pvph window tile [rate||matches||mmr||length||last]  a summary card's hover. No word hides it",
+	"/pvph window dropdown <which> <n||fewest>  pick choice n, or the one with the fewest above 0, through its row's click. A character or scope pick holds for this session; dropdown stored puts the stored one back",
+	"/pvph window tile [rate||matches||mmr||length||last||rank]  a summary card's hover, rank the PVP RANK cell's. No word hides it",
+	"/pvph window tile <card> click  a click on that card, the LAST MATCH card opening the newest match",
+	"/pvph window scroll list||ask||match <notches||bottom>  the wheel over the History list, the Stats table or the newest match window. A negative count goes up; bottom turns until it stops",
+	"/pvph window half <history||stats||players||settings||about>  a click on that tab under the half on screen",
+	"/pvph window select <id||last||oldest||draw||typed||short>  a click on that match's row in the History list, which opens its window or closes it",
+	"/pvph window focus [search||note||player||tag||transfer]  give that box the keyboard as a click into it does. No word takes the keyboard back",
+	"/pvph window type <note||player||tag||transfer> <text>  types the text into that box as keys do; text in double quotes keeps its spaces",
+	"/pvph window card [hover||click <key||dashed>]  a Stats answer card's hover or click; dashed is the first whose hover names the floor. No word hides it",
+	"/pvph window cell [hover <row> <heading>]  the pointer over a cell of the newest match window, row counting the players' rows. No word hides it",
+	"/pvph window heading [hover <heading>]  the pointer on a heading over the newest match window's lobby table, WITH, VS or ROUNDS. No word hides it",
 	"/pvph window rect <history||summary||players||match||table||player||banner||overlay||overlaytile||tooltip||finder||card||hold||grip||compare||menu>  where it sits on screen, in pixels. grip is the history window's 64 pixel corner",
 	"/pvph window grip [hover]  the history window's resize grip as a pointer over it. No word puts it back",
 	"/pvph window close  close every match window and player window",
@@ -4954,6 +5740,13 @@ local USAGE={
 	"/pvph notes side <with||against||all>  narrow the list to players met on one side",
 	"/pvph notes rivals <on||off>  narrow the list to rivals, most meetings against you first, for this session",
 	"/pvph notes search [text]  search the players list as the box does. No text clears it",
+	"/pvph notes open     presses the pane's Open window, opening the selected player's own window",
+	"/pvph notes chip <tag>  presses the tag chip naming it: a held tag's comes off, an offered one is added",
+	"/pvph notes tagbox [text]  types into the tag box, so the offered chips narrow; bare clears it",
+	"/pvph notes step <skill||attitude> <step>  presses that step; pressing the stored step clears it",
+	"/pvph notes window <chip||step||tagbox> ...  the same press on the selected player's own window",
+	"/pvph notes band <tag>  presses the roster band's chip, which takes that tag off the roster",
+	"/pvph notes comment remove <n>  presses the x on comment n of the selected player's window, from the top",
 	"/pvph card [name]    the group finder's name card for one name, none for your own. No name hides it",
 	"/pvph players        who has been played with and against, most matches first",
 	"/pvph player <text>  one player in full, matched on a stored name, with the player window's figures",
@@ -4976,7 +5769,7 @@ local USAGE={
 	"/pvph debug fixture winning  win every generated shuffle round",
 	"/pvph debug fixture unrated  write only the generated matches that move no rating",
 	"/pvph debug fixture clear [confirm]  the bare word lists what would go; confirm removes every generated record, keeping what you wrote",
-	"/pvph debug sandbox  this session reads an empty store that generated matches can fill, and your history is untouched. /reload ends it",
+	"/pvph debug sandbox [end]  this session reads an empty store that generated matches can fill, and your history is untouched. /reload or end ends it",
 	"/pvph debug ceiling <n||clear>  in the sandbox, measure the room against n values instead of the file's limit",
 	"/pvph debug announce <id||last>  in the sandbox, the announcement for that match's roster, drawn once",
 	"/pvph debug tooltip [who]  in the sandbox, the unit tooltip's block for that player. No name hides it",
@@ -5122,38 +5915,39 @@ local TAKES_NO_WORD={
 	backup="/pvph backup takes no word after it",
 	tiers="/pvph tiers takes no word after it",
 	lastweek="/pvph lastweek takes no word after it",
-	builds="/pvph builds takes no word after it",
+	rank="/pvph rank takes no word after it",
 	help="/pvph help takes no word after it",
 	chat="/pvph chat takes no word after it. Messages print in on the General settings page chooses the window",
 	commands="/pvph commands takes no word after it",
 	undo="/pvph undo takes no word after it",
 }
 
-local TAKES_ONE_WORD={about="copy",error="clear",tidy="confirm"}
+local TAKES_ONE_WORD={about="copy",error="clear",tidy="confirm",builds="click"}
 
 local LAST_WORD_READ={
-	repaint=2,appearance={colors=3,text=3,rows=3,realms=3,clock=3,["*"]=2},tab=2,minimap=2,alert=2,login=2,postgame={nudge=3,["*"]=2},toast={seconds=3,["*"]=2},
-	tooltip=2,groupnotes=2,menu=2,duel=2,world=2,record=2,pause=2,list=2,region=2,faults=2,bests=2,milestones=2,partners=2,
+	repaint=2,appearance={colors=3,text={try=4,["*"]=3},rows=3,realms=3,clock=3,["*"]=2},tab=2,minimap={click=3,["*"]=2},alert=2,login=2,postgame={nudge=3,["*"]=2},toast={seconds={try=4,["*"]=3},["*"]=2},
+	tooltip=2,groupnotes=2,menu=2,duel=2,world=2,record=2,pause=2,list=2,region=2,faults=2,bests=2,milestones=2,medals=2,partners=2,
 	perf=2,aftermatch=2,closeall=2,sight=2,rivals=2,chatmark=2,meter=2,finder=2,sound=3,tally=2,star=2,
-	reset=2,summary=3,fold=3,graph=3,session={recap=3,["*"]=3},goal={off=2,["*"]=3},
-	announce={lock=3,unlock=3,time=3,size=3,opacity=3,shape=3,preview=3,crowd=3,
+	reset=2,summary=3,fold=3,graph=3,session={recap={hover=4,["*"]=3},["*"]=3},goal={off=2,["*"]=3},
+	announce={lock=3,unlock=3,time={try=4,["*"]=3},try=3,size=3,opacity=3,shape=3,preview=3,crowd=3,
 		comp=3,rematch=3,last=2},
 	comps={pairs=4,trios=4,["*"]=3},
 	import={csv=3},
-	filter={remember=3,follow=3,["*"]=false},
+	filter={remember={try=4,["*"]=3},follow=3,["*"]=false},
 	room=2,export={settings=2,csv=false,["*"]=false},
-	overlay={count=3,opacity=3,combat=3,two=3,hover=3,preview={opacity=4,["*"]=3}},
+	overlay={count=3,opacity=3,combat=3,two=3,hover=3,try=3,preview={opacity=4,["*"]=3}},
 	hold={preview={saving=4,["*"]=3}},
 	ask={sort=4,open=3,specs={sort=4,["*"]=3},under=3},
-	window={reset={announcements=3,["*"]=2},size=false,scale=3,scroll={overview=4,["*"]=3},store=2,
-		player=false,menu={close=3,["*"]={result=5,["*"]=4}},hover=3,round=3,
-		click=false,dropdown=3,tile=3,rect=3,grip=3,close=2,["*"]=false},
+	window={reset={announcements=3,["*"]=2},size=false,scale=3,scroll={overview=4,list=4,ask=4,match=4,["*"]=3},
+		store=2,player=false,menu={close=3,["*"]={result=5,reason=5,["*"]=4}},hover=3,
+		round={["*"]={click=5,["*"]=3}},click=false,dropdown={stored=3,["*"]=4},tile=4,
+		rect=3,grip=3,half=3,select=3,focus=3,card=4,cell=5,heading=4,close=2,["*"]=false},
 	season={start=4,["end"]=3,forget=3,card=4,label=false,["*"]=false},
-	options={client=2,close=2,slot=3,find=false,all=3,["*"]=2},
-	debug={on=2,off=2,export=2,fault=2,sandbox=2,ceiling=3,text=3,announce=3,tooltip=3,
+	options={client=2,close=2,slot=3,click=3,switch=4,hover=3,scroll=3,find=false,all=3,["*"]=2},
+	debug={on=2,off=2,try=3,export=2,fault=3,sandbox=3,taint=3,ceiling=3,text=3,announce=3,tooltip=3,
 		gates=3,group=false,show=false,clear=false,fixture=false,["*"]=false},
 	compare={add={last=4,["*"]=3},box={last=4,["*"]=3},remove=3,clear=2,
-		open=2,close=2,base=3,rows=2,tab=3,["*"]=false},
+		open=2,close=2,base=3,rows=2,tab=3,scroll=3,["*"]=false},
 }
 
 local function lastWordRead(first,words)
@@ -5272,7 +6066,7 @@ SlashCmdList["WOWPVPHISTORY"]=function(msg)
 		return
 	end
 
-	if first=="options"then
+	if first=="options"or first=="settings"then
 		reportOptions(words[2]and words[2]:lower()or nil,words[3]and words[3]:lower()or nil,
 			words[3]and table.concat(words," ",3)or nil)
 		return
@@ -5302,7 +6096,8 @@ SlashCmdList["WOWPVPHISTORY"]=function(msg)
 	end
 
 	if first=="appearance"then
-		reportAppearance(words[2]and words[2]:lower()or nil,words[3]and words[3]:lower()or nil)
+		reportAppearance(words[2]and words[2]:lower()or nil,words[3]and words[3]:lower()or nil,
+			words[4]and words[4]:lower()or nil)
 		return
 	end
 
@@ -5312,7 +6107,7 @@ SlashCmdList["WOWPVPHISTORY"]=function(msg)
 	end
 
 	if first=="minimap"then
-		SWITCH_REPORTS.minimap(words[2]and words[2]:lower()or nil)
+		SWITCH_REPORTS.minimap(words[2]and words[2]:lower()or nil,words[3]and words[3]:lower()or nil)
 		return
 	end
 
@@ -5332,7 +6127,7 @@ SlashCmdList["WOWPVPHISTORY"]=function(msg)
 	end
 
 	if first=="toast"then
-		A.reportToast(words[2]and words[2]:lower()or nil,words[3])
+		A.reportToast(words[2]and words[2]:lower()or nil,words[3],words[4])
 		return
 	end
 
@@ -5385,7 +6180,7 @@ SlashCmdList["WOWPVPHISTORY"]=function(msg)
 	end
 
 	if first=="announce"then
-		reportAnnounce(words[2]and words[2]:lower()or nil,words[3])
+		reportAnnounce(words[2]and words[2]:lower()or nil,words[3],words[4])
 		return
 	end
 
@@ -5523,8 +6318,19 @@ SlashCmdList["WOWPVPHISTORY"]=function(msg)
 		end
 		if which=="remember"then
 			local word=words[3]and words[3]:lower()or nil
+			if word=="try"then
+				local how=words[4]and words[4]:lower()or nil
+				if how~="off"and how~="stored"then
+					A.say("/pvph filter remember try takes off or stored")
+					return
+				end
+				A.tryRememberFiltersOff(how=="off")
+				A.say(how=="off"and"the search and filters are not kept for this session, and what was kept stays for the next load"
+					or("the search and filters are back on the stored switch: %s"):format(A.rememberFilters()and"kept"or"not kept"))
+				return
+			end
 			if word~="on"and word~="off"then
-				A.say(("the search and filters are %s. remember on or off"):format(
+				A.say(("the search and filters are %s. remember on, off or try"):format(
 					A.rememberFilters()and"kept"or"not kept"))
 				return
 			end
@@ -5668,6 +6474,20 @@ SlashCmdList["WOWPVPHISTORY"]=function(msg)
 	if first=="session"then
 		if words[2]and words[2]:lower()=="recap"then
 			local format=words[3]and words[3]:lower()or nil
+			if format=="hover"then
+				local cell=words[4]and words[4]:lower()or nil
+				local outcome,reason=A.hoverRecapCell(cell)
+				if outcome=="hidden"then
+					A.say("the recap card's tooltip is down")
+				elseif outcome=="shown"then
+					A.say(("the recap card's %s tooltip shown"):format(cell))
+				elseif reason=="unknown"then
+					A.say(("the recap card has no %s cell on this client. best and worst draw a comp on retail"):format(cell))
+				else
+					A.say(("the recap card draws no %s comp on screen, so nothing was hovered"):format(cell))
+				end
+				return
+			end
 			if A.refuseUnstoredFormat(format,A.windowCharacter())then
 				return
 			end
@@ -5750,6 +6570,15 @@ SlashCmdList["WOWPVPHISTORY"]=function(msg)
 	end
 
 	if first=="builds"then
+		if words[2]~=nil then
+			local outcome,detail=A.clickTalentBuilds()
+			if outcome=="refused"then
+				A.say(detail=="not-built"and"the Builds button is not built yet. Open the talent window first"
+					or"the Builds button is not on screen. Open the talent window on its Talents tab first")
+				return
+			end
+			A.say("Builds button clicked, the window is now "..outcome)
+		end
 		for _,line in ipairs(A.talentBuildsLines())do
 			A.say(line)
 		end
@@ -5766,6 +6595,13 @@ SlashCmdList["WOWPVPHISTORY"]=function(msg)
 
 	if first=="lastweek"then
 		A.say(A.lastWeekReadout())
+		return
+	end
+
+	if first=="rank"then
+		for _,line in ipairs(A.rankReadout())do
+			A.say(line)
+		end
 		return
 	end
 
@@ -5848,6 +6684,22 @@ SlashCmdList["WOWPVPHISTORY"]=function(msg)
 
 	if first=="milestones"then
 		A.reportMilestones(words[2]and words[2]:lower()or nil)
+		return
+	end
+
+	if first=="medals"then
+		A.reportMedals(words[2]and words[2]:lower()or nil)
+		return
+	end
+
+	if first=="killed"then
+		if words[2]~=nil and words[2]:lower()=="click"then
+			local outcome,detail=A.clickFirstKilledRow()
+			A.say(outcome=="clicked"and("Most killed row %d clicked"):format(detail)
+				or"Most killed draws no row naming a player. /pvph show world stats alltime killed opens it")
+			return
+		end
+		A.reportKilled(words[2]and words[2]:lower()or nil)
 		return
 	end
 

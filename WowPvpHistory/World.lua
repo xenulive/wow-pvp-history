@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -92,6 +92,83 @@ end
 
 local function refusal()
 	return clientRefusal()or settingRefusal()
+end
+
+local RECAP_FRESH_SECONDS=5
+
+local SOURCE_KINDS={Player="player",Creature="creature",Pet="pet",Vehicle="vehicle"}
+
+local function rawField(t,key)
+	local ok,value=pcall(function()
+		return t[key]
+	end)
+	if ok then
+		return value
+	end
+	return nil
+end
+
+local function guidFields(guid)
+	local fields=0
+	for _ in guid:gmatch("[^%-]+")do
+		fields=fields+1
+	end
+	return fields
+end
+
+function A.deathRecapKind()
+	local dr=C_DeathRecap
+	if type(dr)~="table"or type(dr.GetRecapEvents)~="function"then
+		return"absent"
+	end
+	local ok,events=pcall(dr.GetRecapEvents)
+	if not ok then
+		return"threw"
+	end
+	if type(events)~="table"then
+		return"not-table"
+	end
+	local cause=rawField(events,1)
+	if type(cause)~="table"then
+		return"empty"
+	end
+
+	local source=rawField(cause,"sourceGUID")
+	if type(source)~="nil"and not A.canRead(source)then
+		return"source-secret"
+	end
+	local stamp=rawField(cause,"timestamp")
+	if type(stamp)=="nil"then
+		return"age-absent"
+	end
+	if type(stamp)~="number"or not A.canRead(stamp)then
+		return"age-unreadable"
+	end
+	if math.abs(time()-stamp)>RECAP_FRESH_SECONDS then
+		return"stale"
+	end
+	if A.readableString(rawField(cause,"event"))=="ENVIRONMENTAL_DAMAGE"then
+		return"environment"
+	end
+
+	local guid=A.readableString(source)
+	if guid==nil then
+		return"other"
+	end
+	if guid==A.ownGuid()then
+		return"self"
+	end
+	local kind=SOURCE_KINDS[guid:match("^(%a+)%-")]or"other"
+	if kind~="player"then
+		return kind
+	end
+	if guidFields(guid)<3 then
+		return"other"
+	end
+	if A.isBotGuid(guid)then
+		return"bot"
+	end
+	return"player"
 end
 
 local REALM_RULES={
@@ -299,7 +376,7 @@ local function recordFor(now)
 	return open(db,now),true
 end
 
-local function count(kills,deaths,delta)
+local function count(kills,deaths,delta,recap)
 	local now=time()
 	local db=A.db()
 	if not(db and type(db.matches)=="table")then
@@ -316,7 +393,8 @@ local function count(kills,deaths,delta)
 	touch(record,now)
 
 	A.trace("world",{id=record.id,state=opened and"open"or"count",n=record.kills,
-		d=record.deaths,honorDelta=delta,realmRules=opened and rulesRead.on or nil,
+		d=record.deaths,honorDelta=delta,recap=recap,
+		source=opened and recap~=nil and"death"or nil,realmRules=opened and rulesRead.on or nil,
 		rulesAbsent=opened and rulesRead.absent or nil,rulesThrew=opened and rulesRead.threw or nil})
 	armGap()
 end
@@ -325,14 +403,6 @@ local NAME_RETRIES=4
 local RETRY_SECONDS=0.5
 
 local VICTIM_TOKENS={"target","mouseover","focus"}
-
-local function guidFields(guid)
-	local fields=0
-	for _ in guid:gmatch("[^%-]+")do
-		fields=fields+1
-	end
-	return fields
-end
 
 local function victimToken(guid)
 	for i=1,#VICTIM_TOKENS do
@@ -501,6 +571,10 @@ local function traceKill(record,state,source,tries,row,tok,line)
 		n=record.participantCount,cls=row.class~=nil,tok=tok,killLine=line})
 end
 
+local function settle(record,guid,row,state,source,tries,tok,blow)
+	traceKill(record,state,source,tries,row,tok,sayKill(blow.db,record,guid,row,blow.again))
+end
+
 local function resolve(record,guid,tries,tok,blow)
 	local row=pendingRow(record,guid)
 	if not row then
@@ -513,7 +587,7 @@ local function resolve(record,guid,tries,tok,blow)
 	local name=A.unitNameFromGuid(guid)
 	if name then
 		row.name=name
-		traceKill(record,"named","guid",tries,row,tok,sayKill(blow.db,record,guid,row,blow.again))
+		settle(record,guid,row,"named","guid",tries,tok,blow)
 		return
 	end
 
@@ -531,10 +605,43 @@ local function resolve(record,guid,tries,tok,blow)
 	local names=token and A.unitNames(token)or{}
 	if names[1]then
 		row.name=names[#names]
-		traceKill(record,"named",word,tries,row,tok,sayKill(blow.db,record,guid,row,blow.again))
+		settle(record,guid,row,"named",word,tries,tok,blow)
 		return
 	end
-	traceKill(record,"nameless",nil,tries,row,tok,sayKill(blow.db,record,guid,row,blow.again))
+	settle(record,guid,row,"nameless",nil,tries,tok,blow)
+end
+
+local function markRow(record,guid,selfGuid,countKey,listKey,now,ownKey)
+	local participants=record.participants
+	if type(participants)~="table"then
+		participants={}
+		record.participants=participants
+	end
+	local row=participants[guid]
+	if type(row)~="table"then
+		row={side="against"}
+		participants[guid]=row
+	end
+	row[countKey]=(row[countKey]or 0)+1
+	local times=type(row[listKey])=="table"and row[listKey]or{}
+	times[#times+1]=now
+	row[listKey]=times
+	if selfGuid~=nil then
+		local own=participants[selfGuid]
+		if type(own)~="table"then
+			own={side="with"}
+			participants[selfGuid]=own
+		end
+		if ownKey then
+			own[ownKey]=(own[ownKey]or 0)+1
+		end
+	end
+	local kept=0
+	for _ in pairs(participants)do
+		kept=kept+1
+	end
+	record.participantCount=kept
+	return row
 end
 
 local function onPartyKill(attackerGuid,targetGuid)
@@ -585,30 +692,7 @@ local function onPartyKill(attackerGuid,targetGuid)
 	end
 	touch(record,now)
 
-	local participants=record.participants
-	if type(participants)~="table"then
-		participants={}
-		record.participants=participants
-	end
-	local row=participants[target]
-	if type(row)=="table"then
-		row.deaths=(row.deaths or 0)+1
-	else
-		row={side="against",deaths=1}
-		participants[target]=row
-	end
-	local own=participants[selfGuid]
-	if type(own)~="table"then
-		own={side="with"}
-		participants[selfGuid]=own
-	end
-	own.killingBlows=(own.killingBlows or 0)+1
-
-	local kept=0
-	for _ in pairs(participants)do
-		kept=kept+1
-	end
-	record.participantCount=kept
+	local row=markRow(record,target,selfGuid,"deaths","blowEpochs",now,"killingBlows")
 
 	if opened then
 		A.trace("world",{id=record.id,state="open",source="partykill",n=record.kills,
@@ -623,7 +707,7 @@ local function onPartyKill(attackerGuid,targetGuid)
 
 	if row.name~=nil then
 		local tok=readTraits(row,target)
-		traceKill(record,"named",nil,0,row,tok,sayKill(blow.db,record,target,row,blow.again))
+		settle(record,target,row,"named",nil,0,tok,blow)
 		return
 	end
 	resolve(record,target,0,nil,blow)
@@ -658,6 +742,8 @@ end
 local DEATH_REPEAT_SECONDS=2
 local lastDeadAt
 
+local NOT_PVP={creature=true,environment=true,self=true,bot=true}
+
 local function onDead()
 	local now=time()
 	if lastDeadAt and now-lastDeadAt<DEATH_REPEAT_SECONDS then
@@ -670,14 +756,25 @@ local function onDead()
 		A.trace("world",{state="refused",reason=why,d=1})
 		return
 	end
-	if noWarMode()then
-		closeIfStale(now)
-		if not openRecord()then
-			A.trace("world",{state="refused",reason="no-outing",d=1})
-			return
-		end
+	if not noWarMode()then
+		count(0,1,nil)
+		return
 	end
-	count(0,1,nil)
+	local kind=A.deathRecapKind()
+	if kind=="player"then
+		count(0,1,nil,kind)
+		return
+	end
+	if NOT_PVP[kind]then
+		A.trace("world",{state="refused",reason="recap-"..kind,d=1,recap=kind})
+		return
+	end
+	closeIfStale(now)
+	if not openRecord()then
+		A.trace("world",{state="refused",reason="no-outing",d=1,recap=kind})
+		return
+	end
+	count(0,1,nil,kind)
 end
 
 local function onEnteringWorld()

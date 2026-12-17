@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -14,10 +14,13 @@ local HANDLED={
 	ENTER="open",LEFT="fold",RIGHT="unfold",
 }
 
-local HINT_ARROWS="\226\134\145 \226\134\147 move \194\183 Enter open \194\183 \226\134\144 \226\134\146 session"
-	.." \194\183 PgUp PgDn page \194\183 Esc close"
-local HINT_WORDS="Up Down move, Enter open, Left Right session, PgUp PgDn page, Esc close"
-local HINT_ROLE="rowClock"
+local HINT_ENTRIES={
+	{glyphs="\226\134\145 \226\134\147",words="Up Down",action="move"},
+	{words="Enter",action="open"},
+	{glyphs="\226\134\144 \226\134\146",words="Left Right",action="session"},
+	{words="PgUp PgDn",action="page"},
+	{words="Esc",action="close"},
+}
 
 local GLOW_GROUND=0.08
 local GLOW_DIM=0.4
@@ -328,15 +331,6 @@ function A.keyHintBand()
 	return A.metric("rowHeadRow")
 end
 
-local function hintText()
-	A.font(HINT_ROLE)
-	local _,everyFamily=A.fontsGated()
-	if A.fontsLoaded()==true and everyFamily~=true then
-		return HINT_ARROWS,"arrows"
-	end
-	return HINT_WORDS,"words"
-end
-
 function A.paintKeyHint(frame,listing,under,rowCount)
 	local active=listing~=false and A.windowBody()=="history"
 	keys.listing=active
@@ -370,8 +364,8 @@ function A.paintKeyHint(frame,listing,under,rowCount)
 	hint:SetPoint("BOTTOMLEFT",frame.listHost,"BOTTOMLEFT",pad,under or 0)
 	hint:SetPoint("BOTTOMRIGHT",frame.listHost,"BOTTOMRIGHT",-pad,under or 0)
 	hint:SetHeight(height)
-	A.style(hint,HINT_ROLE,"dim")
-	local text,form=hintText()
+	A.style(hint,A.keyHintRole(),"dim")
+	local text,form=A.keyHintLine(HINT_ENTRIES)
 	keys.hintForm=form
 	hint:SetText(text)
 	hint:SetShown(not inCombat())

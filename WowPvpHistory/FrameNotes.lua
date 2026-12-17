@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -2626,6 +2626,37 @@ function A.notesWindowShown()
 	end
 	local ok,shown=pcall(window.IsShown,window)
 	return ok and shown==true
+end
+
+function A.notesPaneHost()
+	if not A.notesWindowShown()then
+		return nil,"closed"
+	end
+	if selectedGuid==nil then
+		return nil,"no-player"
+	end
+	return window
+end
+
+local NOTES_BUTTONS={open="openWindow",copy="faultCopy"}
+
+function A.clickNotesButton(word)
+	if not A.notesWindowShown()then
+		return"refused","closed"
+	end
+	return A.clickControl(window[NOTES_BUTTONS[word]])
+end
+
+function A.clickRosterChip(tag)
+	if not A.notesWindowShown()then
+		return"refused","closed"
+	end
+	for _,button in ipairs(window.rosterChips)do
+		if type(button.tagValue)=="string"and button.tagValue:lower()==tag and button:IsShown()then
+			return A.clickControl(button)
+		end
+	end
+	return"refused","not-drawn"
 end
 
 function A.selectPlayer(guid,forWriting)

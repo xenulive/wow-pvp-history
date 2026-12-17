@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -14,10 +14,7 @@ local HEADING_ROLE="section"
 local FORMAT_TONES={"regard","caution","dim","ok","cardLength","loss","cardMatches","alliance"}
 
 function A.aboutFacts()
-	local credit=type(A.windowCredit)=="function"and A.windowCredit()or nil
-	if type(credit)=="string"then
-		credit=credit:gsub("^by%s+","")
-	end
+	local credit=A.authorLine(A.fontSize("bodyText"))
 	local function read(value)
 		return(type(value)=="string"and value~="")and value or"-"
 	end
@@ -431,7 +428,6 @@ local function buildLeft(frame)
 		local row={}
 		row.key=text(half)
 		row.value=text(half)
-		row.realm=text(half)
 		row.rule=texture(half,"BORDER")
 		row.rule:SetHeight(1)
 		half.rows[i]=row
@@ -547,7 +543,7 @@ local function at(widget,half,x,y)
 	widget:SetPoint("TOPLEFT",half,"TOPLEFT",x,-y)
 end
 
-local function paintLeft(half,width)
+local function paintLeft(half,width,room)
 	local facts=A.aboutFacts()
 	local pad=A.metric("aboutPad")
 	local inner=width-pad*2
@@ -584,27 +580,22 @@ local function paintLeft(half,width)
 	end
 
 	local keyWidth=A.metric("aboutKeyColumn")
-	local rowH=A.metric("aboutFactRow")
+	local factH=A.metric("aboutFactRow")
+	local creditLines=0
 	for i,row in ipairs(half.rows)do
 		local held=facts.rows[i]
+		local rowH=factH
 		A.style(row.key,"label","dim")
 		row.key:SetText(held and held.key or"")
-		at(row.key,half,pad,y+(rowH-A.fontSize("label"))/2)
+		at(row.key,half,pad,y+(factH-A.fontSize("label"))/2)
 		A.style(row.value,"bodyText","text")
-		row.realm:SetText("")
 		local value=held and held.value or""
-		if held and held.key=="BY"then
-			local name,realm=value:match("^([^%-]+)(%-.+)$")
-			row.value:SetText(name or value)
-			row.value:SetTextColor(A.classColor(type(A.windowCreditClass)=="function"and A.windowCreditClass()or nil))
-			A.style(row.realm,"bodyText","dim")
-			row.realm:SetText(realm or"")
-			row.realm:ClearAllPoints()
-			row.realm:SetPoint("LEFT",row.value,"RIGHT",0,0)
-		else
-			row.value:SetText(value)
+		local valueY=y+(factH-A.fontSize("bodyText"))/2
+		row.value:SetText(value)
+		at(row.value,half,pad+keyWidth,valueY)
+		if held and held.key=="BY"and value~="-"then
+			creditLines=1
 		end
-		at(row.value,half,pad+keyWidth,y+(rowH-A.fontSize("bodyText"))/2)
 		row.rule:SetColorTexture(A.color("divider"))
 		row.rule:ClearAllPoints()
 		row.rule:SetPoint("TOPLEFT",half,"TOPLEFT",pad,-(y+rowH))
@@ -638,6 +629,11 @@ local function paintLeft(half,width)
 	local bestH=A.metric("aboutBestRow")
 	for i,row in ipairs(half.bests)do
 		local held=shown[i]
+		if held and room and A.unitFigure(y+bestH)>room then
+			held.value=nil
+			held.withdrawn="no-room"
+			held=nil
+		end
 		if held then
 			A.style(row.label,"cardLabel","dim")
 			row.label:SetText(held.label)
@@ -672,7 +668,7 @@ local function paintLeft(half,width)
 		end
 	end
 	half.bestsHeading:SetShown(drawn>0)
-	return how,bests
+	return how,bests,creditLines
 end
 
 local function paintRight(half,x,width)
@@ -972,7 +968,7 @@ local function paintRight(half,x,width)
 	return drew
 end
 
-function A.paintAboutBody(width)
+function A.paintAboutBody(width,height)
 	if not about then
 		return false
 	end
@@ -980,10 +976,12 @@ function A.paintAboutBody(width)
 	local body=width-A.metric("margin")*2
 	local leftW=math.min(A.metric("aboutLeft"),math.floor(body/2))
 	about.bodyWidth=body
+	local room=A.unitFigure(type(height)=="number"and height-A.metric("headerHeight")-A.bodyFloor()or nil)
+	about.bodyHeight=room
 
-	local leftOk,how,bests=false,nil,nil
+	local leftOk,how,bests,creditLines=false,nil,nil,nil
 	if about.left then
-		leftOk,how,bests=A.containedPaint("about/left",paintLeft,about.left,leftW)
+		leftOk,how,bests,creditLines=A.containedPaint("about/left",paintLeft,about.left,leftW,room)
 	end
 	local rightOk,drew=false,nil
 	if about.right then
@@ -1032,6 +1030,7 @@ function A.paintAboutBody(width)
 		handed=drew.handed,
 		withdrawn=table.concat(withdrawn," "),
 		descForm=leftOk and how or nil,
+		creditLines=leftOk and creditLines or nil,
 		headRole=(leftOk or rightOk)and HEADING_ROLE or nil,
 	},"ui")
 	return leftOk or rightOk

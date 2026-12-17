@@ -41,7 +41,13 @@ companion app.
   meeting on the other side is marked as a rival on their nameplate and tooltip.
 - Milestones such as your 50th match of a format or a new longest win streak, and a recap of last
   week's matches and World PvP.
-- Duel results, and your kills and deaths in the open world with War Mode on, or while flagged for PvP on a realm with no War Mode.
+- Battleground medals for top damage, top healing, most killing blows, most honorable kills and a match
+  with no deaths, with how often you take each.
+- On the Forever client, your PvP rank and the points to the next one, with this week's honor and your
+  honor per hour.
+- With DeathHistory installed, each match and World PvP outing lists the deaths you had in it, and a
+  click opens that death in DeathHistory.
+- Duel results, and your kills and deaths in the open world with War Mode on, or while flagged for PvP on a realm with no War Mode, with the players you killed most today, this week, this month or of all time.
 - Automatic backups on logout, export and import to move your history between computers or characters,
   and CSV export for spreadsheets.
 
@@ -163,4 +169,4 @@ The bundled Barlow Semi Condensed and IBM Plex Mono fonts are under the
 World of Warcraft is a trademark of Blizzard Entertainment, Inc. This addon is not affiliated with or
 endorsed by Blizzard.
 
-<!-- reviewed at 0.75.68 -->
+<!-- reviewed at 0.75.99 -->

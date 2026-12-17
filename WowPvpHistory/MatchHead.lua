@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -269,12 +269,27 @@ function A.yourLineHead(record)
 		words[#words+1]=("%s %s%s"):format(cell.label,cell.value or"-",
 			cell.place and(" "..cell.place)or"")
 	end
+	local medals=A.battlegroundMedals(record)
+	if type(medals)=="table"and#medals>0 then
+		local named={}
+		for i=1,#medals do
+			named[i]=A.medalText(medals[i])..(medals[i].shared and" shared"or"")
+		end
+		words[#words+1]="MEDALS "..table.concat(named,", ")
+	else
+		medals=nil
+	end
 	return{kind="yourLine",id=record.id,cells=cells,drawn=drawn,healer=healer,
-		text=table.concat(words,"  ")}
+		medals=medals,text=table.concat(words,"  ")}
 end
 
-function A.yourLineHeight()
-	return A.metric("roundCardPad")*2+A.fontSize("label")+A.metric("roundCardLine")+A.fontSize("number")
+function A.yourLineHeight(head)
+	local height=A.metric("roundCardPad")*2+A.fontSize("label")+A.metric("roundCardLine")
+		+A.fontSize("number")
+	if type(head)=="table"and type(head.medals)=="table"then
+		height=height+A.metric("roundCardPad")+A.fontSize("heading")
+	end
+	return height
 end
 
 local VERDICT_ROLE="dossierName"
@@ -453,6 +468,9 @@ function A.buildMatchHeadParts(line)
 		line.yourEdges[i]=keep(line:CreateTexture(nil,"BORDER"))
 	end
 	line.yourKey=text("GameFontDisableSmall")
+	line.yourMedalRule=keep(line:CreateTexture(nil,"BORDER"))
+	line.yourMedalKey=text("GameFontDisableSmall")
+	line.yourMedals=text("GameFontNormal")
 	line.yourLabels,line.yourValues,line.yourPlaces={},{},{}
 	for i=1,YOUR_LINE_CELLS do
 		line.yourLabels[i]=text("GameFontDisableSmall")
@@ -1032,8 +1050,39 @@ local function paintBuild(line,h)
 		nameCut=nameCut and 1 or 0},"ui")
 end
 
+local function paintMedals(line,h,width,pad,lead,figureFoot)
+	local rule=line.yourMedalRule
+	rule:ClearAllPoints()
+	rule:SetPoint("TOPLEFT",line.yourBg,"TOPLEFT",pad,figureFoot-math.floor(pad/2))
+	rule:SetSize(math.max(1,width-pad*2),1)
+	rule:SetColorTexture(A.color("insetEdge"))
+	rule:Show()
+	local top=figureFoot-pad
+	A.style(line.yourMedalKey,"label","label")
+	line.yourMedalKey:SetText("MEDALS")
+	line.yourMedalKey:ClearAllPoints()
+	line.yourMedalKey:SetPoint("TOPLEFT",line.yourBg,"TOPLEFT",pad,
+		top-(A.fontSize("heading")-A.fontSize("label")))
+	line.yourMedalKey:SetWidth(0)
+	line.yourMedalKey:Show()
+	local accent,dim=A.colorEscape("accent"),A.colorEscape("dim")
+	local parts={}
+	for i,medal in ipairs(h.medals)do
+		local after={}
+		after[#after+1]=medal.aside
+		after[#after+1]=medal.shared and"shared"or nil
+		parts[i]=accent..medal.name.."|r"..(#after>0 and(" "..dim..table.concat(after,", ").."|r")or"")
+	end
+	A.style(line.yourMedals,"heading","text")
+	line.yourMedals:SetText(table.concat(parts,"   "))
+	line.yourMedals:ClearAllPoints()
+	line.yourMedals:SetPoint("TOPLEFT",line.yourBg,"TOPLEFT",lead,top)
+	line.yourMedals:SetWidth(math.max(1,width-lead-pad))
+	line.yourMedals:Show()
+end
+
 local function paintYourLine(line,h)
-	local width,height=availableWidth(h),A.yourLineHeight()
+	local width,height=availableWidth(h),A.yourLineHeight(h)
 	local pad,gap=A.metric("roundCardPad"),A.metric("headGap")
 	paintInset(line,line.yourBg,line.yourEdges,width,height)
 
@@ -1078,6 +1127,9 @@ local function paintYourLine(line,h)
 			place:SetText("")
 			place:Hide()
 		end
+	end
+	if type(h.medals)=="table"then
+		paintMedals(line,h,width,pad,lead,figureTop-A.fontSize("number"))
 	end
 end
 
@@ -1370,6 +1422,7 @@ function A.traceMatchHead(id,rows,height,box)
 	local cut=0
 	local counts={spec=0,class=0,square=0,blank=0,rows=0,bots=0}
 	local lineCells,honor,stripes,healers=nil,0,0,0
+	local medals,medalTies=nil,nil
 	local rankForm=nil
 	local cardPairs,cardFit=nil,nil
 	local function player(c)
@@ -1393,6 +1446,7 @@ function A.traceMatchHead(id,rows,height,box)
 		elseif type(h)=="table"and h.kind=="yourLine"then
 			lineCells=h.drawn or 0
 			rankForm=h.rankForm
+			medals,medalTies=A.medalKeys(h.medals)
 		end
 		if type(c)=="table"and c.look=="team"then
 			team=true
@@ -1465,6 +1519,8 @@ function A.traceMatchHead(id,rows,height,box)
 		honor=honor,
 		honorAs=A.clientHasNoRatedMode()and"rank"or"honor",
 		rankForm=rankForm,
+		medals=medals,
+		medalTies=medalTies,
 		stripes=drawn,
 		stripesStored=stripes,
 		healers=healers,

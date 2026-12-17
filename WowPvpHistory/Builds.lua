@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -44,6 +44,36 @@ local function activeSpecID()
 	return specID
 end
 
+local function activeGroup()
+	local count=rawget(_G,"GetNumSpecGroups")
+	local gotCount,groups=ask(count)
+	local info=C_SpecializationInfo
+	if gotCount~="read"or type(groups)~="number"or groups<2 or type(info)~="table"then
+		return nil
+	end
+	local gotGroup,group=ask(info.GetActiveSpecGroup)
+	if gotGroup~="read"or type(group)~="number"then
+		return nil
+	end
+	local gotConfig,configID=ask(info.GetCombatConfigIDForSpecGroup,group)
+	if gotConfig~="read"or type(configID)~="number"then
+		return nil
+	end
+	return group,configID
+end
+
+function A.talentGroupName(group)
+	local key=group==1 and"DUAL_SPEC_PRIMARY"or group==2 and"DUAL_SPEC_SECONDARY"or nil
+	return key and A.readableString(rawget(_G,key))or nil
+end
+
+local function buildName(block)
+	if type(block.loadout)=="string"and block.loadout~=""then
+		return block.loadout
+	end
+	return A.talentGroupName(block.group)
+end
+
 local function pvpTalentIDs()
 	local info=C_SpecializationInfo
 	local got,ids=ask(type(info)=="table"and info.GetAllSelectedPvpTalentIDs or nil)
@@ -79,7 +109,11 @@ function A.readTalents()
 	if type(talents)~="table"or type(traits)~="table"then
 		return notRead(REASON_NO_CONFIG)
 	end
-	local got,configID=ask(talents.GetActiveConfigID)
+	local group,groupConfig=activeGroup()
+	local got,configID="read",groupConfig
+	if group==nil then
+		got,configID=ask(talents.GetActiveConfigID)
+	end
 	if got=="threw"then
 		return notRead(REASON_ERROR)
 	end
@@ -101,7 +135,7 @@ function A.readTalents()
 		return notRead(REASON_NO_CONFIG)
 	end
 
-	local block={string=text}
+	local block={string=text,group=group}
 
 	local specID=activeSpecID()
 	if specID~=nil then
@@ -132,7 +166,7 @@ function A.readTalents()
 	block.pvp=pvpTalentIDs()
 
 	return block,{state="read",pvpTalents=#block.pvp,loadoutRead=block.loadout~=nil,
-		heroRead=block.hero~=nil}
+		heroRead=block.hero~=nil,talentGroup=group}
 end
 
 local function ownRow(record)
@@ -161,8 +195,9 @@ function A.talentsLabel(record)
 	if type(block)~="table"or type(block.string)~="string"then
 		return nil,nil
 	end
-	local unnamed=type(block.loadout)~="string"
-	local parts={unnamed and UNNAMED or block.loadout}
+	local name=buildName(block)
+	local unnamed=name==nil
+	local parts={name or UNNAMED}
 	if type(block.heroName)=="string"then
 		parts[#parts+1]=block.heroName
 	end
@@ -230,7 +265,7 @@ function A.buildHead(record)
 	end
 	local block=record.talents
 	return{kind="build",text=text,label=label,pvp=pvp,id=record.id,unnamed=unnamed or nil,
-		loadout=unnamed and UNNAMED or block.loadout,
+		loadout=buildName(block)or UNNAMED,
 		hero=type(block.heroName)=="string"and block.heroName or nil,spec=specWords(record)}
 end
 
@@ -326,7 +361,7 @@ function A.buildTally(format,season,character,bound,onlySpec,onlyClass)
 				end
 				local stamp=stampOf(record)
 				stamp=type(stamp)=="string"and stamp or nil
-				local loadout=type(block.loadout)=="string"and block.loadout~=""and block.loadout or nil
+				local loadout=buildName(block)
 				if loadout and(row.named==nil or(stamp~=nil and stamp>=row.named))then
 					row.named=stamp or row.named
 					row.loadout=loadout

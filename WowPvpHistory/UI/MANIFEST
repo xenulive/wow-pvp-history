@@ -1,0 +1,125 @@
+# The shared UI kit vendored here, written by tools/Sync-SharedUI.ps1 in the template.
+# Edit nothing under UI/: a change goes into shared/ui/ in the template, and a new tag is synced.
+kit: 0.2.0
+ref: ui-v0.2.0
+commit: e974ad6bbafaed84f0f8258bed814fc3d5640db6
+file: fonts/BarlowSemiCondensed-Italic.ttf c79c6ece43c325fa3ee951ffc42966cd2080623e8e1ce2db549f6bb9e778f118
+file: fonts/BarlowSemiCondensed-Medium.ttf ef5c39de3ac1764a24c7495098672ccc034e39679ccd65d76eed752da59e11e1
+file: fonts/BarlowSemiCondensed-Regular.ttf 306af31a1a6c51cc9221a9da54948777828f9c397e3a78603a58ca8af5d15472
+file: fonts/BarlowSemiCondensed-SemiBold.ttf 5358c566b2039988c68b4ea2af05270da055110a5d23fbd686d5a11fbecf4e03
+file: fonts/IBMPlexMono-Regular.ttf 7c6fbddca4b700be918f5f6183d9bd4464fa427fe435f0b480d77fe2bb8c5a43
+file: fonts/IBMPlexMono-SemiBold.ttf f04d7c488ddf7d1fa99f2574efc3406ea4cbe17bb1af3a1ab960f84d0c96a172
+file: fonts/OFL.txt 5555a6a59bf619a9fdaaf9824482b3ce0f544a0c7f8b91f510d01c0a875fc15e
+file: UI/Controls.lua c4fd6344ba217d30d75a1b4f6f9d85901a24b5b2669ad4b986d6acef281fa23b
+file: UI/Style.lua bec3718fcb53c5ae05b5210132ce866c8689060e9cbbb12519d0ebbe6862d253
+file: UI/Tooltip.lua 2066a283cf29b61896abc2decffa4517b469c6c97830a95bbd7785126231e82a
+name: applyChrome
+name: applyControls
+name: atlasEscape
+name: authorCharacter
+name: authorCredit
+name: authorLine
+name: channelEscape
+name: chatColor
+name: chatPrefix
+name: classColor
+name: clickControl
+name: clientFlavor
+name: clientTextWidth
+name: clientTitleSize
+name: color
+name: colorEscape
+name: colorHex
+name: containedPaint
+name: countStyles
+name: denseFloor
+name: denseRows
+name: displayName
+name: dropdown
+name: entry
+name: entryPlaceholder
+name: factionAtlas
+name: fitControl
+name: fitPanelTab
+name: font
+name: fontFamily
+name: fontRaised
+name: fontsGated
+name: fontShipped
+name: fontSize
+name: fontsLoaded
+name: footCredit
+name: grip
+name: GRIP_ART
+name: gripLevelAbove
+name: gripTint
+name: groundTooltip
+name: hairlineEdges
+name: heldTheme
+name: hideOwnedTooltip
+name: hideTooltip
+name: holdTheme
+name: hookUnitTooltip
+name: hoverLine
+name: keyedTooltip
+name: keyHintLine
+name: keyHintRole
+name: labelRoom
+name: largeText
+name: largeTextRoles
+name: lineText
+name: linkColor
+name: metric
+name: metricThemed
+name: palette
+name: panelTab
+name: pill
+name: raiseGrip
+name: refreshStepper
+name: registerChrome
+name: registerControl
+name: repaintMode
+name: repaintTheme
+name: sampleTooltip
+name: sampleTooltipHide
+name: sampleTooltipShown
+name: seatWindowTitle
+name: sectionList
+name: segment
+name: segmentChosen
+name: setControlTone
+name: setDenseRows
+name: setDropdownChoices
+name: setLargeText
+name: setPanelTabSelected
+name: setPillSelected
+name: setPillText
+name: setRepaintMode
+name: setSegmentChosen
+name: setStepperInert
+name: setTab
+name: setTabSelected
+name: setTheme
+name: setWindowTitle
+name: stepper
+name: storedTheme
+name: style
+name: styleTooltip
+name: tab
+name: tabLead
+name: tabRoom
+name: text
+name: textRoom
+name: theme
+name: themeChoices
+name: themeMetric
+name: titleBarSpan
+name: toggle
+name: tooltipAvailable
+name: tooltipGuid
+name: tooltipRoomBelow
+name: traceWindowTitle
+name: tryLargeText
+name: unitFigure
+name: windowTitle
+name: withTheme

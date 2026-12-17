@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -878,7 +878,7 @@ function A.optionsAvailable()
 	return registered
 end
 
-function A.openOptions()
+function A.openOptions(caller)
 	if not registered or type(category)~="table"then
 		return false
 	end
@@ -904,6 +904,11 @@ function A.openOptions()
 		open(id)
 		return true
 	end)
+
+	if not ok or opened==true then
+		A.trace("panel-open",{source="client",reason=type(caller)=="string"and caller or"unnamed",
+			state=ok and"opened"or"threw"},"data")
+	end
 
 	return(ok and opened)==true
 end

@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -1872,6 +1872,32 @@ function A.setHalfTabsChosen(tabs,chosen)
 		end
 	end
 	return held
+end
+
+function A.clickHalfTab(kind)
+	if HALF_WORDS[kind]==nil then
+		return"refused","unknown"
+	end
+	local shown=nil
+	for _,which in ipairs({"matches","players"})do
+		local frame=A.windowFrameOf(which)
+		if frame~=nil and frame:IsShown()then
+			shown=frame
+		end
+	end
+	if shown==nil then
+		return"refused","closed"
+	end
+	for _,tab in ipairs(shown.halfTabs or{})do
+		if tab.halfKind==kind then
+			if not tab:IsEnabled()then
+				return"refused","chosen"
+			end
+			tab:GetScript("OnClick")(tab,"LeftButton")
+			return"clicked"
+		end
+	end
+	return"refused","not-drawn"
 end
 
 function A.halfTabs(frame,chosen)

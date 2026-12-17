@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -1482,8 +1482,7 @@ function A.ownRealm()
 end
 
 function A.surnameClient()
-	local info=C_PlayerInfo
-	return type(info)=="table"and type(info.ShouldDisplaySurname)=="function"
+	return A.clientFlavor()=="forever"
 end
 
 function A.qualifiedName(bare,second)

@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -388,6 +388,14 @@ local function placeButton(tab)
 		raider:HookScript("OnHide",schedule)
 	end
 	local system=type(tab.LoadSystem)=="table"and tab.LoadSystem or nil
+	local loads=system==nil and"absent"or A.frameShown(system)and"shown"or"hidden"
+	if loads=="hidden"then
+		toggle:Hide()
+		if panel:IsShown()then
+			panel:Hide()
+		end
+		return"withheld",loads
+	end
 	local dropdown=system and type(system.Dropdown)=="table"and system.Dropdown or system
 	local place
 	toggle:ClearAllPoints()
@@ -402,7 +410,7 @@ local function placeButton(tab)
 		place="tab-corner"
 	end
 	toggle:Show()
-	return place
+	return place,loads
 end
 
 paint=function()
@@ -410,10 +418,10 @@ paint=function()
 	if panel==nil or not(A.frameShown(PlayerSpellsFrame)and A.frameShown(tab))then
 		return
 	end
-	local place=placeButton(tab)
+	local place,loads=placeButton(tab)
 	if not panel:IsShown()then
 		last={anchor=place}
-		A.trace("talent-builds",{rows=0,state="shut",anchor=place},"ui")
+		A.trace("talent-builds",{rows=0,state="shut",anchor=place,loadSystem=loads},"ui")
 		return
 	end
 	local reading=A.talentBuildsReading(held.format,held.season)
@@ -429,7 +437,7 @@ paint=function()
 		format=reading.formatWord,season=seasonArg(reading.seasonWord),rows=#reading.rows,
 		scopeChoices=table.concat(words,","),
 		recommended=reading.recommended or"none",active=reading.active or"none",state=state,
-		anchor=place},"ui")
+		anchor=place,loadSystem=loads},"ui")
 end
 
 local function hidePanel()
@@ -450,8 +458,12 @@ local function openPanel()
 	A.trace("talent-builds-place",{centered=dx==0 and dy==0,offsetX=dx,offsetY=dy},"ui")
 end
 
+local function withheld()
+	return last~=nil and last.anchor=="withheld"
+end
+
 local function toggled()
-	if panel==nil or not A.frameShown(PlayerSpellsFrame)then
+	if panel==nil or not A.frameShown(PlayerSpellsFrame)or withheld()then
 		return
 	end
 	if panel:IsShown()then
@@ -597,6 +609,17 @@ end
 A.on("ACTIVE_TALENT_GROUP_CHANGED",repaint)
 A.on("TRAIT_CONFIG_UPDATED",repaint)
 
+function A.clickTalentBuilds()
+	if not installed or toggle==nil then
+		return"refused","not-built"
+	end
+	if not toggle:IsVisible()then
+		return"refused","not-drawn"
+	end
+	toggle:GetScript("OnClick")(toggle,"LeftButton")
+	return panel:IsShown()and"open"or"shut"
+end
+
 function A.talentBuildsFrames()
 	return toggle,panel
 end
@@ -604,10 +627,14 @@ end
 function A.talentBuildsLines()
 	local reading=A.talentBuildsReading(held.format,held.season)
 	local state=not installed and"not built"or panel:IsShown()and"open"or"shut"
-	local lines={("talent builds: %s, %s, %s: %d %s over %d %s; window %s, button %s"):format(
+	local lines={}
+	if withheld()then
+		lines[1]="The Builds button is hidden: this game's talent window has no loadouts."
+	end
+	lines[#lines+1]=("talent builds: %s, %s, %s: %d %s over %d %s; window %s, button %s"):format(
 		reading.spec and("%s %s"):format(reading.spec,reading.classToken)or"no spec read",reading.formatLabel,
 		reading.seasonLabel,#reading.rows,#reading.rows==1 and"build"or"builds",reading.total,
-		reading.total==1 and"match"or"matches",state,last and last.anchor or"none")}
+		reading.total==1 and"match"or"matches",state,last and last.anchor or"none")
 	for i=1,#reading.rows do
 		local row=reading.rows[i]
 		local share,rate,record,rating=A.talentBuildsFigures(row)

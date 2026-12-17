@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -856,7 +856,7 @@ local function store(record,participants,kept,rows,attempt,readSeconds,readAt,st
 	release(record)
 
 	A.trace("talents",{id=record.id,state=talentsRead.state,pvpTalents=talentsRead.pvpTalents,
-		loadoutRead=talentsRead.loadoutRead,heroRead=talentsRead.heroRead})
+		loadoutRead=talentsRead.loadoutRead,heroRead=talentsRead.heroRead,talentGroup=talentsRead.talentGroup})
 
 	if teamReasons then
 		pcall(A.traceTeams,record,teamReasons)
@@ -938,6 +938,7 @@ local function store(record,participants,kept,rows,attempt,readSeconds,readAt,st
 	local flagged
 	local streakWord,nudged,nudgeCount,rosterLinked
 	local milestoneKinds
+	local medalKeys
 	local said,chatErr=pcall(function()
 		if not A.postGameEnabled()then
 			return
@@ -949,10 +950,16 @@ local function store(record,participants,kept,rows,attempt,readSeconds,readAt,st
 		line="recorded"
 		local clause,sign=A.ratingClause(record)
 		rateClause,rateSign=clause~=nil,sign
-		A.say(("recorded match %d: %s, %d %s%s%s%s")
+		line="medals"
+		local medals=A.battlegroundMedals(record)
+		local medalClause=A.medalClause(medals)
+		medalKeys=medalClause and(A.medalKeys(medals))or nil
+		line="recorded"
+		A.say(("recorded match %d: %s, %d %s%s%s%s%s")
 			:format(record.id,A.formatLabel(record.format),kept,
 				kept==1 and"participant"or"participants",knownClause or"",
-				clause and(", "..clause)or"",streakText and(", "..streakText)or""))
+				clause and(", "..clause)or"",streakText and(", "..streakText)or"",
+				medalClause and(". "..medalClause)or""))
 		line="nudge"
 		local nudgeLine
 		nudgeLine,nudged=A.nudgeLine(streak)
@@ -989,7 +996,8 @@ local function store(record,participants,kept,rows,attempt,readSeconds,readAt,st
 	pcall(A.trace,"chat-line",{source="harvest",
 		state=said and(line=="switch"and"switch"or"said")or line,id=record.id,err=chatErr,
 		rateClause=rateClause,rateSign=rateSign,flagged=flagged,streak=streakWord,
-		nudge=nudged,count=nudgeCount,rosterLink=rosterLinked,milestones=milestoneKinds})
+		nudge=nudged,count=nudgeCount,rosterLink=rosterLinked,milestones=milestoneKinds,
+		medals=medalKeys})
 
 	local cuedOk,cuedErr=pcall(function()
 		A.playCue("saved",record.id)

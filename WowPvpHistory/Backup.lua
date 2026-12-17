@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -1197,6 +1197,28 @@ function A.showTransfer(title,note,text,confirmText,onConfirm)
 		confirmText,onConfirm)
 end
 
+function A.transferBox()
+	return transfer and transfer.box or nil
+end
+
+function A.cancelTransfer()
+	if not(transfer and transfer:IsVisible())then
+		return"refused","not-drawn"
+	end
+	transfer.box:GetScript("OnEscapePressed")(transfer.box)
+	return"closed"
+end
+
+function A.readTransferPaste()
+	if not(transfer and transfer:IsVisible())then
+		return"refused","not-drawn"
+	end
+	if transfer.confirm:GetText()~="Read the paste"then
+		return"refused","would-write"
+	end
+	return A.clickControl(transfer.confirm)
+end
+
 function A.transferConfirmText(text)
 	if not transfer then
 		return false
@@ -1603,7 +1625,7 @@ local SETTINGS_KEYS={
 	matchResult="machine",matchSpec="machine",matchZone="machine",compPairs="machine",
 	compFilter="machine",graphFolded="machine",readingCollapsed="machine",
 	cardsFolded="machine",lobbySort="machine",lobbySortUp="machine",seasonScope="machine",
-	statsView="machine",debug="machine",debugText="machine",
+	statsView="machine",debug="machine",debugText="machine",switchPutBack="machine",
 
 	chatWindows="machine",
 	chatWindow="machine",
