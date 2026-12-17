@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -234,6 +234,15 @@ local VIEW_PILLS={
 	{"details","details","control","details control"},
 }
 
+local WORLD_PILLS={
+	{"today","todayWindow","today","today control"},
+	{"week","weekWindow","week","week control"},
+	{"month","monthWindow","month","month control"},
+	{"alltime","allWindow","alltime","all time control"},
+	{"zones","zonesToggle","zones","zones control"},
+	{"killed","killedToggle","killed","killed control"},
+}
+
 local SWITCH_PILLS={
 	{"follow","followToggle","follow","follow control"},
 	{"mmr","mmrToggle","mmr","mmr control"},
@@ -260,7 +269,7 @@ function A.viewRowBlocks(opts)
 			from=edge-track,to=edge}
 		edge=edge-track-A.metric("pillGap")
 	end
-	for _,list in ipairs({VIEW_PILLS,SWITCH_PILLS})do
+	for _,list in ipairs({VIEW_PILLS,WORLD_PILLS,SWITCH_PILLS})do
 		for i=#list,1,-1 do
 			local held=figure(list[i][3])
 			if held>0 then
@@ -271,7 +280,8 @@ function A.viewRowBlocks(opts)
 	end
 
 	return blocks,A.stripCluster(track,figure("control"),figure("toggle"),figure("specs"),
-		figure("maps"),figure("builds"),figure("bests"),figure("mmr"),figure("follow"))
+		figure("maps"),figure("builds"),figure("bests"),figure("mmr"),figure("follow"),figure("today"),
+		figure("week"),figure("month"),figure("alltime"),figure("zones"),figure("killed"))
 end
 
 function A.lastStripRow()
@@ -281,22 +291,14 @@ function A.lastStripRow()
 	return lastStrip.blocks,lastStrip.where
 end
 
-function A.stripCluster(track,control,toggle,specs,maps,builds,bests,mmr,follow)
+function A.stripCluster(...)
 	local widths={}
-	local function hold(width)
+	for i=1,select("#",...)do
+		local width=(select(i,...))
 		if type(width)=="number"and width>0 then
 			widths[#widths+1]=width
 		end
 	end
-	hold(track)
-	hold(control)
-	hold(toggle)
-	hold(specs)
-	hold(maps)
-	hold(builds)
-	hold(bests)
-	hold(mmr)
-	hold(follow)
 	if#widths==0 then
 		return 0
 	end
@@ -400,6 +402,40 @@ function standing.build(region)
 			sub=standing.text(strip,"note","dim"),
 		}
 	end
+
+	strip.forever={
+		rank={
+			label=standing.text(strip,"stripLabel","label"),
+			title=standing.text(strip,"nameMedium","text"),
+			count=standing.text(strip,"number","bright","RIGHT"),
+			line=standing.text(strip,"stripTier","dim"),
+			track=strip:CreateTexture(nil,"ARTWORK"),
+			fill=strip:CreateTexture(nil,"OVERLAY"),
+			hit=CreateFrame("Frame",nil,strip),
+		},
+		week={
+			label=standing.text(strip,"stripLabel","label"),
+			value=standing.text(strip,"stripFigure","bright"),
+			sub=standing.text(strip,"stripTier","dim"),
+		},
+		hour={
+			label=standing.text(strip,"stripLabel","label"),
+			value=standing.text(strip,"stripFigure","bright"),
+			sub=standing.text(strip,"stripTier","dim"),
+		},
+	}
+	local rank=strip.forever.rank
+	rank.track:Hide()
+	rank.fill:Hide()
+	rank.hit:EnableMouse(true)
+	rank.hit:Hide()
+	rank.hit:SetScript("OnEnter",function(self)
+		local lines=A.rankTooltipLines()
+		if lines~=nil then
+			A.keyedTooltip(self,lines,"ANCHOR_BOTTOM","rank")
+		end
+	end)
+	rank.hit:SetScript("OnLeave",A.hideTooltip)
 
 	strip.tiles={}
 	for i=1,standing.TILES do
@@ -505,6 +541,12 @@ function standing.hideAll(strip)
 	for i=1,#strip.figures do
 		standing.hideCell(strip.figures[i])
 	end
+	local forever=strip.forever
+	for _,key in ipairs({"label","title","count","line","track","fill","hit"})do
+		forever.rank[key]:Hide()
+	end
+	standing.hideCell(forever.week)
+	standing.hideCell(forever.hour)
 	for i=1,#strip.tiles do
 		local tile=strip.tiles[i]
 		tile.label:Hide()
@@ -1294,6 +1336,109 @@ function standing.rateWidth(m,width)
 	return math.max(least,math.min(m.natural,math.floor(width/3)))
 end
 
+function standing.foreverCells(strip,reading,width,left,gap)
+	local held=reading.forever
+	local each=A.metric("standingFigure")
+	local rankWidth,honorWidth=A.metric("standingRankCell"),A.metric("standingHonorCell")
+	local floor=A.metric("standingTrendFloor")
+	local keep={week=true,hour=true}
+	local matchesKept=true
+	local function room()
+		local cells=rankWidth+(keep.week and honorWidth or 0)+(keep.hour and honorWidth or 0)
+		local figures=each*(#reading.figures-(matchesKept and 0 or 1))
+		return width-figures-(left+cells)-gap*2
+	end
+	local cut={}
+	if room()<floor then
+		matchesKept=false
+	end
+	if room()<floor then
+		keep.hour=false
+		cut[#cut+1]="perhour"
+	end
+	if room()<floor then
+		keep.week=false
+		cut[#cut+1]="week"
+	end
+	local figures={}
+	for i,figure in ipairs(reading.figures)do
+		figure.shed=(i==1 and not matchesKept)or nil
+		if not figure.shed then
+			figures[#figures+1]=figure
+		end
+	end
+
+	local pad=A.metric("standingPad")
+	local drawn=strip.forever
+	local cell=held.rank.cell
+	local x=left
+	standing.ruleAt(strip,1,x)
+	local inner=rankWidth-pad
+	local rank=drawn.rank
+	standing.place(strip,rank.label,"PVP RANK",x+8,-4,inner)
+	local countText=cell.count
+	standing.place(strip,rank.count,countText,x+8,-20,inner)
+	local countWidth=countText and standing.width(rank.count)or 0
+	standing.place(strip,rank.title,cell.title,x+8,-20,math.max(1,inner-(countWidth or 0)-8))
+	setColor(rank.title,cell.state=="unread"and"dimmer"or"text")
+	if cell.fraction~=nil then
+		rank.track:ClearAllPoints()
+		rank.track:SetPoint("TOPLEFT",strip,"TOPLEFT",x+8,-42)
+		rank.track:SetSize(inner,5)
+		rank.track:SetColorTexture(A.color("hairline"))
+		rank.track:Show()
+		local fill=math.floor(inner*cell.fraction)
+		if fill>0 then
+			rank.fill:ClearAllPoints()
+			rank.fill:SetPoint("TOPLEFT",strip,"TOPLEFT",x+8,-42)
+			rank.fill:SetSize(fill,5)
+			rank.fill:SetColorTexture(A.color(cell.tone or"accent"))
+			rank.fill:Show()
+		end
+	end
+	standing.place(strip,rank.line,cell.line,x+8,-54,inner)
+	setColor(rank.line,"dim")
+	if held.rank.track~=nil then
+		rank.hit:ClearAllPoints()
+		rank.hit:SetPoint("TOPLEFT",strip,"TOPLEFT",x,0)
+		rank.hit:SetSize(rankWidth,A.metric("standingStrip"))
+		rank.hit:Show()
+	end
+	x=x+rankWidth
+
+	local index=2
+	for _,key in ipairs({"week","hour"})do
+		if keep[key]then
+			standing.ruleAt(strip,index,x)
+			index=index+1
+			local figure,face=held[key],drawn[key]
+			standing.place(strip,face.label,figure.label,x+8,-4,honorWidth-pad)
+			standing.place(strip,face.value,figure.value,x+8,-4-A.fontSize("label")-3,honorWidth-pad)
+			setColor(face.value,figure.value=="-"and"dimmer"or"bright")
+			standing.place(strip,face.sub,figure.sub,x+8,
+				-4-A.fontSize("label")-3-A.fontSize("stripFigure")-3,honorWidth-pad)
+			x=x+honorWidth
+		end
+	end
+
+	local track,honor=held.rank.track,held.honor
+	local capped=nil
+	if track~=nil then
+		capped=track.weeklyCapped
+	end
+	return figures,x,{
+		rank=track and track.rank or held.rank.reason,
+		rankPoints=track and track.points or nil,
+		rankThreshold=track and track.threshold or nil,
+		weekHighest=track and track.weekHighest or nil,
+		weekHighestPoints=track and track.weekHighestPoints or nil,
+		weeklyCapped=capped,
+		honorWeek=honor.week,honorBg=honor.bgMean,
+		perHourSession=honor.perHourSession,perHourDay=honor.perHourDay,
+		honorCut=table.concat(cut,","),
+	}
+end
+
 function standing.paint(region,reading,summary)
 	local strip=region.standing
 	if strip==nil or type(reading)~="table"then
@@ -1326,10 +1471,15 @@ function standing.paint(region,reading,summary)
 		standing.place(strip,strip.change,reading.rate,recordWidth+10,-4-6)
 		setColor(strip.change,reading.rateTone or"dim")
 		local left=math.max(recordWidth+80,200)
-		local right=standing.figuresAt(strip,reading.figures,width)
+		local figures,from,cells=reading.figures,left,nil
+		if type(reading.forever)=="table"then
+			figures,from,cells=standing.foreverCells(strip,reading,width,left,gap)
+		end
+		local right=standing.figuresAt(strip,figures,width)
 		local shed
-		drawn,shed=standing.blocks(strip,reading.bars or{},left+gap,right-gap)
-		layout={barsShed=shed>0 and shed or nil}
+		drawn,shed=standing.blocks(strip,reading.bars or{},from+gap,right-gap)
+		layout=cells or{}
+		layout.barsShed=shed>0 and shed or nil
 	end
 	local tones={}
 	local figureCount=type(reading.hero)=="table"and 0 or math.min(#(reading.figures or{}),#strip.figures)
@@ -1373,7 +1523,12 @@ function standing.traceStrip(summary,reading,drew,height,body)
 		rateSubFit=rateFigure and rateFigure.subFit or nil,
 		chipFill=layout.chipFill,chipEdge=layout.chipEdge,
 		nextTier=layout.nextTier,streak=layout.streak,goal=layout.goal,
-		weekRated=layout.lastWeek},"ui")
+		weekRated=layout.lastWeek,
+		rank=layout.rank,rankPoints=layout.rankPoints,rankThreshold=layout.rankThreshold,
+		weekHighest=layout.weekHighest,weekHighestPoints=layout.weekHighestPoints,
+		weeklyCapped=layout.weeklyCapped,honorWeek=layout.honorWeek,honorBg=layout.honorBg,
+		perHourSession=layout.perHourSession,perHourDay=layout.perHourDay,
+		honorCut=layout.honorCut},"ui")
 end
 
 standing.CHIPS=6
@@ -3173,6 +3328,27 @@ function A.buildSummaryRegion(parent,controlHost,scopeChoices,onScopePick,onDeta
 			region[pair[1]]=pill
 		end
 
+		for _,pair in ipairs({{"zonesToggle","Where you fight","zones"},{"killedToggle","Most killed","killed"}})do
+			local view=pair[3]
+			local pill=dress(A.pill(host,pair[2],function()
+				if type(A.clickWorldView)=="function"then
+					A.clickWorldView(view)
+				end
+			end))
+			pill:Hide()
+			region[pair[1]]=pill
+		end
+		for _,held in ipairs(type(A.killWindows)=="function"and A.killWindows()or{})do
+			local key=held.key
+			local pill=dress(A.pill(host,held.label,function()
+				if type(A.clickKillWindow)=="function"then
+					A.clickKillWindow(key)
+				end
+			end))
+			pill:Hide()
+			region[key.."Window"]=pill
+		end
+
 		region.mmrToggle=A.pill(host,"MMR line",function()
 			A.setMmrLine(not A.mmrLineEnabled())
 		end)
@@ -3497,6 +3673,12 @@ local function viewRowWidths(region,head)
 		bests=controlWidth(region.bestsToggle),
 		mmr=controlWidth(region.mmrToggle),
 		follow=controlWidth(region.followToggle),
+		today=controlWidth(region.todayWindow),
+		week=controlWidth(region.weekWindow),
+		month=controlWidth(region.monthWindow),
+		alltime=controlWidth(region.allWindow),
+		zones=controlWidth(region.zonesToggle),
+		killed=controlWidth(region.killedToggle),
 	}
 end
 
@@ -4644,6 +4826,21 @@ function A.paintSummaryRegion(region,summary,scope,reading)
 			pair[1]:SetShown(offered and true or false)
 		end
 	end
+	local worldTab=summary.format=="world"
+	local killedOpen=worldTab and type(A.worldViewShown)=="function"and A.worldViewShown()=="killed"
+	local windowHeld=type(A.killWindowShown)=="function"and A.killWindowShown()or nil
+	for _,each in ipairs(WORLD_PILLS)do
+		local pill=region[each[2]]
+		if pill then
+			local isView=each[1]=="zones"or each[1]=="killed"
+			pill:SetShown((isView and worldTab or(not isView and killedOpen))and true or false)
+			if isView then
+				A.setPillSelected(pill,(each[1]=="killed")==(killedOpen and true or false))
+			else
+				A.setPillSelected(pill,(each[1]=="alltime"and"all"or each[1])==windowHeld)
+			end
+		end
+	end
 	local sole
 	collapsed,graphFolded,sole=A.statsFolds(summary,#lines,nil,nil,collapsed,graphFolded,region)
 	region.soleView=sole
@@ -4657,6 +4854,7 @@ function A.paintSummaryRegion(region,summary,scope,reading)
 	local outside=region.scope and region.scope:IsShown()and region.scope or nil
 	local order={}
 	outside=placePills(region,VIEW_PILLS,outside,order,clusterHost)
+	outside=placePills(region,WORLD_PILLS,outside,order,clusterHost)
 	placePills(region,SWITCH_PILLS,outside,order,clusterHost)
 	region.pillOrder=#order>0 and table.concat(order,",")or"none"
 
@@ -5200,6 +5398,24 @@ function A.regionLines(format)
 	return regionLinesPinned(format)
 end
 
+function A.showRankTooltip()
+	local held=type(A.windowFrameOf)=="function"and A.windowFrameOf("matches")or nil
+	if held==nil or not held:IsShown()then
+		return"refused","closed"
+	end
+	local strip=held.summary and held.summary.standing or nil
+	local hit=strip and strip.forever and strip.forever.rank.hit or nil
+	if hit==nil or not hit:IsVisible()then
+		return"refused","not-drawn"
+	end
+	local lines=A.rankTooltipLines()
+	if lines==nil then
+		return"refused","no-hover"
+	end
+	hit:GetScript("OnEnter")(hit)
+	return"shown",#lines
+end
+
 local PANE_SETS={"round","specpair","lobby"}
 
 local FAULT_FAMILIES={
@@ -5454,6 +5670,11 @@ local function regionFaultsPinned()
 	if type(A.rowColumns)=="function"and type(A.askSortKnown)=="function"then
 		for _,which in ipairs({"askBeats","askWhere","askWorth"})do
 			unorderedSorts(A.rowColumns(which),A.askSortKnown,which.." set")
+		end
+		if type(A.mapsColumnSet)=="function"then
+			unorderedSorts((A.mapsColumnSet({"length","honor","kb"},nil,100000)),function(column)
+				return A.askSortKnown(column,"maps")
+			end,"Maps view set")
 		end
 	end
 

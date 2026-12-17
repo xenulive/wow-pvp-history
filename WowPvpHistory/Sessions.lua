@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -1340,6 +1340,74 @@ local function trendBars(records,newestKeys)
 	return bars
 end
 
+function A.foreverStripReading()
+	local track,reason=A.rankTrack()
+	local honor=A.honorReading()or{}
+	local mean=honor.bgMean
+	return{
+		rank={cell=A.rankCell(track),track=track,reason=reason},
+		week={label="HONOR THIS WEEK",value=A.groupedText(honor.week)or"-",
+			sub=mean~=nil and("%s a battleground"):format(A.groupedText(mean))or nil},
+		hour={label="HONOR PER HOUR",value=A.groupedText(honor.perHourSession)or"-",
+			sub=honor.perHourDay~=nil and("%s today"):format(A.groupedText(honor.perHourDay))or nil},
+		honor=honor,
+	}
+end
+
+function A.rankTooltipLines()
+	local track=A.rankTrack()
+	if type(track)~="table"then
+		return nil
+	end
+	local cell=A.rankCell(track)
+	local lines={("%s, rank %d of %d"):format(cell.title,track.rank,track.maxLevel)}
+	if track.points~=nil and track.threshold~=nil then
+		lines[#lines+1]={key="Points into this rank",text=("%s of %s"):format(A.groupedText(track.points),
+			A.groupedText(track.threshold))}
+	end
+	if track.weekHighest~=nil then
+		local at=track.weekHighestPoints~=nil and(", at %s points"):format(A.groupedText(track.weekHighestPoints))or""
+		lines[#lines+1]={key="Highest rank this week",text=tostring(track.weekHighest)..at}
+	end
+	if track.lastWeekHighest~=nil then
+		lines[#lines+1]={key="Highest rank last week",text=tostring(track.lastWeekHighest)}
+	end
+	local honor=A.honorReading()or{}
+	if honor.week~=nil and honor.bgSum~=nil then
+		lines[#lines+1]={key="Honor this week, battlegrounds",
+			text=("%s over %d"):format(A.groupedText(honor.bgSum),honor.bgCount)}
+		lines[#lines+1]={key="Honor this week, elsewhere",
+			text=A.groupedText(math.max(0,honor.week-honor.bgSum))}
+	end
+	if honor.held~=nil and honor.held==honor.heldMax then
+		lines[#lines+1]="At the most honor you can hold"
+	end
+	return lines
+end
+
+function A.rankReadout()
+	if not A.clientHasNoRatedMode()then
+		return{"no PvP rank on this client"}
+	end
+	local reading=A.foreverStripReading()
+	local out={}
+	local track,cell=reading.rank.track,reading.rank.cell
+	if track==nil then
+		out[1]=("rank: not read (%s)"):format(tostring(reading.rank.reason))
+	else
+		out[1]=("rank: %s, %s%s"):format(cell.title,cell.count,cell.line and(", "..cell.line)or"")
+	end
+	local honor=reading.honor
+	if honor.week==nil then
+		out[2]="honor: this week not read (no week start)"
+	else
+		out[2]=("honor: %s this week%s; %s per hour%s"):format(reading.week.value,
+			reading.week.sub and(", "..reading.week.sub)or"",reading.hour.value,
+			reading.hour.sub and(", "..reading.hour.sub)or"")
+	end
+	return out
+end
+
 function A.standingReading(format,season,character,bound,summary,_,listed)
 	summary=type(summary)=="table"and summary or A.summarize(format,season,character,bound)
 	local shape=A.standingShape(format)
@@ -1545,6 +1613,9 @@ function A.standingReading(format,season,character,bound,summary,_,listed)
 			{label="LAST PLAYED",value=lastForms and lastForms[1]or"-",forms=lastForms,
 				sub=lastStamp and A.clockWords(lastStamp)or nil},
 		}
+		if format=="bg"and A.clientHasNoRatedMode()then
+			reading.forever=A.foreverStripReading()
+		end
 		if format=="world"then
 			reading.hero=A.worldReading(type(listed)=="table"and listed or records)
 		elseif format=="duel"then
@@ -1722,7 +1793,7 @@ local function countOwnFigures(out,record)
 		held.total=held.total+kb
 		held.matches=held.matches+1
 		held.best=math.max(held.best,kb)
-		if A.resultTone(record)=="win"and(out.bestMatch==nil or kb>out.bestMatch.kb)then
+		if kb>0 and A.resultTone(record)=="win"and(out.bestMatch==nil or kb>out.bestMatch.kb)then
 			local map=type(record.map)=="table"and A.readableString(record.map.name)or nil
 			out.bestMatch={id=record.id,kb=kb,map=map}
 		end

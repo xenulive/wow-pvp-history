@@ -1,9 +1,46 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
 -- License: MIT, see LICENSE
 local _,A=...
+
+local function trace(event,fields,category)
+	if type(A.trace)=="function"then
+		pcall(A.trace,event,fields,category)
+	end
+end
+
+local function canRead(value)
+	if type(A.canRead)=="function"then
+		return A.canRead(value)
+	end
+	if type(value)=="nil"then
+		return false
+	end
+	if type(canaccessvalue)=="function"then
+		local ok,res=pcall(canaccessvalue,value)
+		return ok and res==true
+	end
+	if type(issecretvalue)=="function"then
+		local ok,res=pcall(issecretvalue,value)
+		return ok and res~=true
+	end
+	return true
+end
+
+local function paintFinished(where,ok,...)
+	if not ok and type(A.noteError)=="function"then
+		local err=...
+		pcall(A.noteError,("%s did not paint: %s"):format(where,
+			err~=nil and tostring(err)or"the client gave no message"),where)
+	end
+	return ok,...
+end
+
+function A.containedPaint(where,fn,...)
+	return paintFinished(where,pcall(fn,...))
+end
 
 local controls={}
 
@@ -209,6 +246,9 @@ local function paintDropdown(button)
 			row.bg:SetColorTexture(A.color("selection"))
 			row.wash:SetColorTexture(A.color("hover"))
 			A.style(row.label,role,row.dropdownChosen and"bright"or"text")
+			if row.count then
+				A.style(row.count,"numberSmall","dim")
+			end
 		end
 	end
 end
@@ -279,18 +319,18 @@ local function ringPath(path)
 end
 
 local function traceGrip(grip,state)
-	if not A.debugEnabled()then
+	if type(A.trace)~="function"or(type(A.debugEnabled)=="function"and not A.debugEnabled())then
 		return
 	end
 	local read,file=pcall(grip.art.GetTexture,grip.art)
 	local answered=nil
-	if read and(type(file)=="number"or type(file)=="string")and A.canRead(file)then
+	if read and(type(file)=="number"or type(file)=="string")and canRead(file)then
 		answered=ringPath(file)
 	end
 	local okAlpha,alpha=pcall(grip.art.GetAlpha,grip.art)
 	local okLevel,level=pcall(grip.GetFrameLevel,grip)
 	local okPoint,_,_,_,x,y=pcall(grip.GetPoint,grip,1)
-	A.trace("grip",{
+	trace("grip",{
 		kind=grip.windowKind,
 		state=state,
 		art=ringPath(A.GRIP_ART[state]),
@@ -320,7 +360,7 @@ local function paintGrip(button)
 	local themeBefore=button.gripTheme
 	button.gripTheme=theme
 	local themeMoved=themeBefore~=nil and themeBefore~=theme
-	if themeMoved and A.seatGripPoint then
+	if themeMoved and type(A.seatGripPoint)=="function"then
 		A.seatGripPoint(button)
 	end
 	local before=button.gripDrawn
@@ -328,6 +368,26 @@ local function paintGrip(button)
 	if(before~=nil and before~=state)or themeMoved then
 		traceGrip(button,state)
 	end
+end
+
+local function paintToggle(toggle)
+	local on=toggle:GetChecked()and true or false
+	local inset=(A.metric("toggleHeight")-A.metric("toggleKnob"))/2
+	toggle.track:SetColorTexture(A.color(on and"accent"or"faint"))
+	local r,g,b=A.color(on and"panelDeep"or"dim")
+	toggle.knob:SetColorTexture(r,g,b,1)
+	toggle.knob:ClearAllPoints()
+	if on then
+		toggle.knob:SetPoint("RIGHT",toggle,"RIGHT",-inset,0)
+	else
+		toggle.knob:SetPoint("LEFT",toggle,"LEFT",inset,0)
+	end
+	A.style(toggle.word,"numberSmall",on and"accent"or"dim")
+	local wordRoom=math.max(A.textRoom(toggle.word,"On"),A.textRoom(toggle.word,"Off"))
+	toggle.word:SetWidth(wordRoom)
+	toggle.wordRoom=wordRoom+A.metric("pillGap")
+	toggle.word:SetText(on and"On"or"Off")
+	toggle:SetAlpha(toggle:IsEnabled()and 1 or 0.4)
 end
 
 local function paintByKind(button)
@@ -346,6 +406,10 @@ local function paintByKind(button)
 		paintGrip(button)
 	elseif kind=="dropdown"then
 		paintDropdown(button)
+	elseif kind=="toggle"then
+		paintToggle(button)
+	elseif kind=="stepper"then
+		A.refreshStepper(button)
 	else
 		paintPill(button)
 	end
@@ -494,6 +558,17 @@ function A.fitControl(button,minWidth,padding)
 	return button:GetWidth()or floor
 end
 
+function A.clickControl(button)
+	if button==nil or not button:IsVisible()then
+		return"refused","not-drawn"
+	end
+	if not button:IsEnabled()then
+		return"refused","disabled"
+	end
+	button:GetScript("OnClick")(button,"LeftButton")
+	return"clicked"
+end
+
 function A.pill(parent,text,onClick,minWidth)
 	local button=CreateFrame("Button",nil,parent)
 	button.controlKind="pill"
@@ -522,6 +597,114 @@ function A.setPillSelected(button,selected)
 	button.controlSelected=selected and true or false
 	paint(button)
 	return true
+end
+
+function A.setPillText(button,text)
+	if type(button)~="table"or button.controlKind~="pill"then
+		return false
+	end
+	button:SetText(text)
+	A.fitControl(button,button.controlFitMin,button.controlFitPad)
+	return true
+end
+
+function A.toggle(parent)
+	local toggle=CreateFrame("CheckButton",nil,parent)
+	toggle.controlKind="toggle"
+	toggle:SetSize(A.metric("toggleWidth"),A.metric("toggleHeight"))
+	toggle.track=toggle:CreateTexture(nil,"ARTWORK")
+	toggle.track:SetAllPoints(toggle)
+	toggle.knob=toggle:CreateTexture(nil,"OVERLAY")
+	toggle.knob:SetSize(A.metric("toggleKnob"),A.metric("toggleKnob"))
+	toggle.word=toggle:CreateFontString(nil,"OVERLAY")
+	toggle.word:SetJustifyH("RIGHT")
+	toggle.word:SetWordWrap(false)
+	toggle.word:SetPoint("RIGHT",toggle,"LEFT",-A.metric("pillGap"),0)
+	for _,method in ipairs({"SetChecked","Enable","Disable"})do
+		local base=toggle[method]
+		toggle[method]=function(self,...)
+			base(self,...)
+			paint(self)
+		end
+	end
+	A.registerControl(toggle)
+	return toggle
+end
+
+local function stepperFigureWidth(stepper)
+	local min,max=stepper.range()
+	local suffix=stepper.suffix
+	local width=math.max(A.metric("stepFigure"),
+		A.textRoom(stepper.figure,("%d%s"):format(min,suffix)),
+		A.textRoom(stepper.figure,("%d%s"):format(max,suffix)))
+	if stepper.offAtFloor then
+		width=math.max(width,A.textRoom(stepper.figure,"Off"))
+	end
+	return width
+end
+
+function A.refreshStepper(stepper)
+	if type(stepper)~="table"or stepper.controlKind~="stepper"then
+		return false
+	end
+	local min,max=stepper.range()
+	local at=stepper.getter()or min
+	A.style(stepper.figure,"numberSmall",stepper.inert and"dimmer"or"text")
+	stepper.figure:SetWidth(stepperFigureWidth(stepper))
+	stepper.figure:SetText(stepper.offAtFloor and at<=min and"Off"or("%d%s"):format(at,stepper.suffix))
+	if not stepper.inert then
+		pcall(at<=min and stepper.minus.Disable or stepper.minus.Enable,stepper.minus)
+		pcall(at>=max and stepper.plus.Disable or stepper.plus.Enable,stepper.plus)
+	end
+	local gap=A.metric("pillGap")
+	stepper:SetWidth(stepper.minus:GetWidth()+gap+stepper.figure:GetWidth()+gap+stepper.plus:GetWidth())
+	return true
+end
+
+function A.setStepperInert(stepper,inert)
+	if type(stepper)~="table"or stepper.controlKind~="stepper"then
+		return false
+	end
+	stepper.inert=inert and true or false
+	if stepper.inert then
+		pcall(stepper.minus.Disable,stepper.minus)
+		pcall(stepper.plus.Disable,stepper.plus)
+	end
+	return A.refreshStepper(stepper)
+end
+
+function A.stepper(parent,getter,setter,range,suffix,offAtFloor)
+	local stepper=CreateFrame("Frame",nil,parent)
+	stepper.controlKind="stepper"
+	stepper.getter,stepper.setter,stepper.range=getter,setter,range
+	stepper.suffix=suffix or""
+	stepper.offAtFloor=offAtFloor and true or false
+	stepper:SetHeight(A.metric("controlHeight"))
+
+	local function step(by)
+		if stepper.inert then
+			return
+		end
+		local min,max,size=stepper.range()
+		local want=(stepper.getter()or min)+by*size
+		if want<min or want>max then
+			return
+		end
+		stepper.setter(want)
+		A.refreshStepper(stepper)
+	end
+
+	stepper.minus=A.pill(stepper,"-",function()step(-1)end,A.metric("stepMin"))
+	stepper.minus:SetPoint("LEFT",stepper,"LEFT",0,0)
+	stepper.figure=stepper:CreateFontString(nil,"OVERLAY")
+	stepper.figure:SetJustifyH("CENTER")
+	stepper.figure:SetWordWrap(false)
+	stepper.figure:SetPoint("LEFT",stepper.minus,"RIGHT",A.metric("pillGap"),0)
+	stepper.plus=A.pill(stepper,"+",function()step(1)end,A.metric("stepMin"))
+	stepper.plus:SetPoint("LEFT",stepper.figure,"RIGHT",A.metric("pillGap"),0)
+
+	A.registerControl(stepper)
+	return stepper
 end
 
 function A.entry(parent)
@@ -568,7 +751,7 @@ function A.entryPlaceholder(box,text)
 	return true
 end
 
-function A.tab(parent,text,onClick)
+function A.tab(parent,text,onClick,minWidth,pad)
 	local button=CreateFrame("Button",nil,parent)
 	button.controlKind="tab"
 	button:SetHeight(A.metric("filterHeight"))
@@ -589,8 +772,9 @@ function A.tab(parent,text,onClick)
 	label:ClearAllPoints()
 	label:SetPoint("CENTER",button,"CENTER",0,A.metric("tabUnderline"))
 
+	button.tabMin,button.tabPad=minWidth or A.metric("tabMin"),pad
 	attachAction(button,text,onClick)
-	A.fitControl(button,A.metric("tabMin"))
+	A.fitControl(button,button.tabMin,button.tabPad)
 	return button
 end
 
@@ -611,6 +795,39 @@ end
 
 function A.setTabSelected(button,selected)
 	return setChosenTab(button,"tab",selected)
+end
+
+local function fitTab(button)
+	A.fitControl(button,button.tabMin,button.tabPad)
+	button:SetWidth(button:GetWidth()+(button.tabLead or 0)+(button.tabTrail or 0))
+end
+
+function A.setTab(button,text,chosen)
+	if type(button)~="table"or button.controlKind~="tab"then
+		return false
+	end
+	button.tabSelected=chosen and true or false
+	button:SetText(text)
+	paint(button)
+	fitTab(button)
+	return true
+end
+
+function A.tabRoom(button,lead,trail,pad)
+	if type(button)~="table"or button.controlKind~="tab"then
+		return false
+	end
+	button.tabLead,button.tabTrail=lead or 0,trail or 0
+	button.tabPad=pad or button.tabPad
+	local label=button.controlLabel
+	label:ClearAllPoints()
+	label:SetPoint("CENTER",button,"CENTER",(button.tabLead-button.tabTrail)/2,A.metric("tabUnderline"))
+	fitTab(button)
+	return true
+end
+
+function A.tabLead(button,room)
+	return A.tabRoom(button,room,type(button)=="table"and button.tabTrail or 0)
 end
 
 local function panelTabFloor(button)
@@ -639,7 +856,7 @@ function A.fitPanelTab(button)
 	local floor=panelTabFloor(button)
 	button:SetWidth(math.max(asked,floor or 0))
 	local width=button:GetWidth()
-	A.trace("paneltab",{
+	trace("paneltab",{
 		tabLabel=panelTabLabel(button),
 		tabAsked=A.unitFigure(asked),
 		tabFloor=A.unitFigure(floor),
@@ -876,6 +1093,9 @@ function A.dropdown(parent,choices,onPick)
 	button.choices=choices or{}
 	button.offset=0
 	button.rows={}
+	button.countMeasure=button:CreateFontString(nil,"OVERLAY")
+	button.countMeasure:Hide()
+	button.countRoom=0
 
 	local function close()
 		panel:Hide()
@@ -900,8 +1120,17 @@ function A.dropdown(parent,choices,onPick)
 				widest=room
 			end
 		end
+		local counted=0
+		A.style(button.countMeasure,"numberSmall")
+		for i=1,#button.choices do
+			local count=button.choices[i].count
+			if count~=nil then
+				counted=math.max(counted,A.textRoom(button.countMeasure,tostring(count)))
+			end
+		end
+		button.countRoom=counted>0 and counted+pad*2 or 0
 
-		local want=widest+pad*4+A.metric("dropdownCaret")
+		local want=widest+button.countRoom+pad*4+A.metric("dropdownCaret")
 		if want<width then
 			want=width
 		end
@@ -913,8 +1142,8 @@ function A.dropdown(parent,choices,onPick)
 		end
 		if need~=button.cutNeed then
 			button.cutNeed=need
-			if need~=nil and type(A.trace)=="function"then
-				pcall(A.trace,"dropdown-cut",{need=A.unitFigure(need),width=A.unitFigure(most),
+			if need~=nil then
+				trace("dropdown-cut",{need=A.unitFigure(need),width=A.unitFigure(most),
 					n=#button.choices},"ui")
 			end
 		end
@@ -959,6 +1188,11 @@ function A.dropdown(parent,choices,onPick)
 				row.label:SetJustifyH("LEFT")
 				row.label:SetWordWrap(false)
 				A.style(row.label,button.controlRole or"bodyText","text")
+				row.count=row:CreateFontString(nil,"OVERLAY")
+				row.count:SetPoint("RIGHT",row,"RIGHT",-pad,0)
+				row.count:SetJustifyH("RIGHT")
+				row.count:SetWordWrap(false)
+				A.style(row.count,"numberSmall","dim")
 
 				row:SetScript("OnEnter",function(self)
 					self.wash:Show()
@@ -982,6 +1216,8 @@ function A.dropdown(parent,choices,onPick)
 				row.dropdownFilled=true
 				row.dropdownChosen=choice.value==button.chosen
 				row.label:SetText(tostring(choice.label or""))
+				row.label:SetPoint("RIGHT",row,"RIGHT",-pad-button.countRoom,0)
+				row.count:SetText(choice.count~=nil and tostring(choice.count)or"")
 				row.bg:SetShown(row.dropdownChosen)
 				row:Show()
 			else
@@ -1089,7 +1325,11 @@ function A.grip(parent,onStop,onPress,onStarted)
 		end
 	end)
 	grip:SetScript("OnMouseUp",function(self)
-		A.stopDrag(parent)
+		if type(A.stopDrag)=="function"then
+			A.stopDrag(parent)
+		else
+			pcall(parent.StopMovingOrSizing,parent)
+		end
 		local read,over=pcall(self.IsMouseOver,self)
 		if read and type(over)=="boolean"then
 			self.gripHot=over
@@ -1136,216 +1376,11 @@ function A.setSegmentChosen(track,value)
 	return found
 end
 
-local grounds={}
-
-local tooltipMeasured=false
-
-local function releaseTooltip()
-	local ground=GameTooltip and grounds[GameTooltip]
-	if ground then
-		pcall(ground.Hide,ground)
-	end
-	if tooltipMeasured and GameTooltip and type(GameTooltip.SetMinimumWidth)=="function"then
-		tooltipMeasured=false
-		pcall(GameTooltip.SetMinimumWidth,GameTooltip,0)
-	end
-end
-
-local function tooltipGroundFor(tooltip)
-	if tooltip==nil then
-		return nil
-	end
-	local held=grounds[tooltip]
-	if held~=nil then
-		return held or nil
-	end
-	grounds[tooltip]=false
-	local ok,made=pcall(function()
-		if type(tooltip.CreateTexture)~="function"then
-			return nil
+function A.segmentChosen(track)
+	for _,chip in ipairs(type(track)=="table"and track.children or{})do
+		if chip.segmentChosen then
+			return chip.segmentValue
 		end
-		local ground=tooltip:CreateTexture(nil,"BACKGROUND",nil,-8)
-		ground:SetPoint("TOPLEFT",tooltip,"TOPLEFT",4,-4)
-		ground:SetPoint("BOTTOMRIGHT",tooltip,"BOTTOMRIGHT",-4,4)
-		ground:Hide()
-		if tooltip==GameTooltip and type(tooltip.HookScript)=="function"then
-			tooltip:HookScript("OnHide",releaseTooltip)
-		end
-		return ground
-	end)
-	if ok and type(made)=="table"then
-		grounds[tooltip]=made
-		return made
 	end
 	return nil
-end
-
-local function tooltipGroundColour()
-	local held=rawget(_G,"TOOLTIP_DEFAULT_BACKGROUND_COLOR")
-	if type(held)=="table"and type(held.GetRGB)=="function"then
-		local ok,r,g,b=pcall(held.GetRGB,held)
-		if ok and type(r)=="number"and type(g)=="number"and type(b)=="number"then
-			return r,g,b
-		end
-	end
-	return 0.09,0.09,0.19
-end
-
-function A.groundTooltip(tooltip)
-	local ground=tooltip~=nil and tooltipGroundFor(tooltip)or nil
-	if not ground then
-		return false
-	end
-	local r,g,b=tooltipGroundColour()
-	ground:SetColorTexture(r,g,b,1)
-	ground:Show()
-	return true
-end
-
-function A.styleTooltip(tooltip)
-	if tooltip==nil then
-		return false
-	end
-	local measured=false
-	if type(tooltip.SetMinimumWidth)=="function"then
-		tooltip:SetMinimumWidth(A.metric("tooltipMeasure"))
-		measured=true
-		if tooltip==GameTooltip then
-			tooltipMeasured=true
-		end
-	end
-	A.groundTooltip(tooltip)
-	return measured
-end
-
-local function paintFinished(where,ok,...)
-	if not ok then
-		local err=...
-		A.noteError(("%s did not paint: %s"):format(where,
-			err~=nil and tostring(err)or"the client gave no message"),where)
-	end
-	return ok,...
-end
-
-function A.containedPaint(where,fn,...)
-	return paintFinished(where,pcall(fn,...))
-end
-
-function A.hoverLine(owner,text)
-	if not(GameTooltip and type(text)=="string")then
-		return
-	end
-	pcall(function()
-		GameTooltip:SetOwner(owner,"ANCHOR_TOP")
-		A.styleTooltip(GameTooltip)
-		local r,g,b=A.color("text")
-		GameTooltip:SetText(text,r,g,b,1,true)
-		GameTooltip:Show()
-	end)
-end
-
-function A.keyedTooltip(owner,lines,anchor,kind)
-	if not(GameTooltip and type(lines)=="table"and#lines>0)then
-		return false
-	end
-	local pointed=type(anchor)=="table"and type(anchor.point)=="string"and anchor.relativeTo~=nil
-	return(pcall(function()
-		if pointed then
-			GameTooltip:SetOwner(owner,"ANCHOR_NONE")
-			GameTooltip:ClearAllPoints()
-			GameTooltip:SetPoint(anchor.point,anchor.relativeTo,anchor.relativePoint or anchor.point,
-				anchor.x or 0,anchor.y or 0)
-		else
-			GameTooltip:SetOwner(owner,type(anchor)=="string"and anchor or"ANCHOR_BOTTOM")
-		end
-		if A.styleTooltip(GameTooltip)then
-			tooltipMeasured=true
-		end
-		local headR,headG,headB=A.color("accent")
-		local bodyR,bodyG,bodyB=A.color("text")
-		GameTooltip:SetText(lines[1],headR,headG,headB,1,true)
-		local longest=#tostring(lines[1])
-		for i=2,#lines do
-			local held=lines[i]
-			if type(held)=="table"and held.gap then
-				GameTooltip:AddLine(" ")
-			elseif type(held)=="table"and held.key then
-				local text=held.key.."  "..tostring(held.text)
-				local escape=A.colorEscape(type(held.tone)=="string"and held.tone or"dim")
-				GameTooltip:AddLine(escape..held.key.."|r  "..tostring(held.text),bodyR,bodyG,bodyB,true)
-				if#text>longest then
-					longest=#text
-				end
-			elseif type(held)=="string"then
-				GameTooltip:AddLine(held,bodyR,bodyG,bodyB,true)
-				if#held>longest then
-					longest=#held
-				end
-			end
-		end
-		GameTooltip:Show()
-
-		local used,check=type(anchor)=="string"and anchor or"ANCHOR_BOTTOM",nil
-		if pointed then
-			used=type(anchor.name)=="string"and anchor.name or"point"
-			local flip=anchor.flip
-			if type(flip)=="table"and type(flip.point)=="string"and flip.relativeTo~=nil then
-				check=A.tooltipRoomBelow(GameTooltip,anchor)
-				if check=="flipped"then
-					GameTooltip:ClearAllPoints()
-					GameTooltip:SetPoint(flip.point,flip.relativeTo,flip.relativePoint or flip.point,
-						flip.x or 0,flip.y or 0)
-					used=type(flip.name)=="string"and flip.name or"flip"
-				end
-			end
-		end
-
-		local okWidth,width=pcall(GameTooltip.GetWidth,GameTooltip)
-		A.trace("tooltip",{
-			kind=type(kind)=="string"and kind or"keyed",
-			lines=#lines,
-			longest=longest,
-			anchor=used,
-			check=check,
-			width=okWidth and A.unitFigure(width)or nil,
-		},"ui")
-	end))
-end
-
-function A.tooltipRoomBelow(tooltip,anchor)
-	local relative=type(anchor)=="table"and anchor.relativeTo or nil
-	if tooltip==nil or relative==nil then
-		return"unread"
-	end
-	local bottom,relScale=A.frameFigure(relative,"GetBottom"),A.frameFigure(relative,"GetEffectiveScale")
-	local height,tipScale=A.frameFigure(tooltip,"GetHeight"),A.frameFigure(tooltip,"GetEffectiveScale")
-	if not(bottom and relScale and height and tipScale)or height<=0 then
-		return"unread"
-	end
-	local drop=-(tonumber(anchor.y)or 0)
-	local below=A.unitFigure(bottom*relScale-(height+drop)*tipScale)
-	if below==nil then
-		return"unread"
-	end
-	if below<0 then
-		return"flipped"
-	end
-	return"clear"
-end
-
-function A.hideOwnedTooltip(owner)
-	if owner==nil or not(GameTooltip and GameTooltip.GetOwner)then
-		return
-	end
-	local ok,held=pcall(GameTooltip.GetOwner,GameTooltip)
-	if ok and held==owner then
-		pcall(GameTooltip.Hide,GameTooltip)
-	end
-end
-
-function A.hideTooltip()
-	releaseTooltip()
-	if GameTooltip then
-		pcall(GameTooltip.Hide,GameTooltip)
-	end
 end

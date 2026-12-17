@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -6,6 +6,8 @@
 local _,A=...
 
 local RECAP_CELLS_FLOOR=3
+
+local builtCard,hoveredHit
 
 function A.recapCardHeight()
 	return A.fontSize("label")+A.metric("roundCardLine")+A.outingCellsHeight()
@@ -90,6 +92,7 @@ local function buildCard(frame)
 		card.cells[i]=cell
 	end
 	frame.recapCard=card
+	builtCard=card
 	return card
 end
 
@@ -269,6 +272,32 @@ local function paintCell(card,cell,held,x,width)
 	end
 	cell.value:SetWidth(0)
 	return paintComp(card,cell,held,width)
+end
+
+function A.hoverRecapCell(key)
+	if key==nil then
+		if hoveredHit~=nil then
+			hoveredHit:GetScript("OnLeave")(hoveredHit)
+			hoveredHit=nil
+		end
+		return"hidden"
+	end
+	if builtCard==nil then
+		return"refused","not-built"
+	end
+	local cells=A.recapCellSet()
+	for i=1,#cells do
+		if cells[i].key:lower()==key then
+			local hit=builtCard.cells[i].hit
+			if not hit:IsVisible()then
+				return"refused","not-drawn"
+			end
+			hit:GetScript("OnEnter")(hit)
+			hoveredHit=hit
+			return"shown"
+		end
+	end
+	return"refused","unknown"
 end
 
 function A.paintRecapCard(frame,format,history,sessions,character,now)

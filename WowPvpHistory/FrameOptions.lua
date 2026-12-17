@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -31,6 +31,14 @@ end
 local lastOutcome
 
 local lastOutcomeRegister
+
+local function setChosenPage(page)
+	if page~=chosenPage then
+		lastOutcome=nil
+		lastOutcomeRegister=nil
+	end
+	chosenPage=page
+end
 
 local function counted(n,one,many)
 	return("%d %s"):format(n,n==1 and one or many)
@@ -1459,7 +1467,7 @@ ROW_BUILDERS.announceTime={
 			find="shown for time seconds",
 			tip="How long the announcement stays on screen, in seconds.",
 		})
-		frame.announceTime=buildStepper(frame,row,A.announceTime,A.setAnnounceTime,A.announceTimeRange,
+		frame.announceTime=buildStepper(frame,row,A.announceTime,A.stepAnnounceTime,A.announceTimeRange,
 			" sec")
 		return row
 	end,
@@ -1613,7 +1621,7 @@ ROW_BUILDERS.toastSeconds={
 			find="result card shown for time seconds",
 			tip="How long the result card stays on screen, in seconds.",
 		})
-		frame.toastSeconds=buildStepper(frame,row,A.toastSeconds,A.setToastSeconds,A.toastSecondsRange,
+		frame.toastSeconds=buildStepper(frame,row,A.toastSeconds,A.stepToastSeconds,A.toastSecondsRange,
 			" sec")
 		return row
 	end,
@@ -1829,7 +1837,7 @@ local PAGE_CARDS={
 }
 
 local function openClientPanel()
-	local opened,why=A.openOptions()
+	local opened,why=A.openOptions("card")
 	if opened then
 		return
 	end
@@ -2556,7 +2564,7 @@ local function buildBody(host)
 
 	local function pickSection(value)
 		return A.timedSwitch("section",chosenPage,function()
-			chosenPage=value
+			setChosenPage(value)
 			findText=""
 			if frame.find then
 				pcall(frame.find.SetText,frame.find,"")
@@ -3108,6 +3116,7 @@ function A.refreshOptionsWindow(walk,finding)
 		meterRoom=onStorage and window.meterRoomPlace or nil,
 		roomCard=(onStorage or nil)and window.roomShown==true,
 		slot=onStorage and restoreSlot or nil,
+		outcome=(lastOutcome~=nil and lastOutcome~="")or nil,
 		headRole=HEADING_ROLE,
 	},"ui")
 
@@ -3159,7 +3168,7 @@ end
 
 function A.paintPageBody(page,width,height)
 	if page=="about"then
-		return type(A.paintAboutBody)=="function"and A.paintAboutBody(width)or false
+		return type(A.paintAboutBody)=="function"and A.paintAboutBody(width,height)or false
 	end
 	if page~="settings"or not window then
 		return false
@@ -3221,7 +3230,7 @@ function A.openSettings()
 		return"window"
 	end
 	if A.openOptions then
-		local opened,why=A.openOptions()
+		local opened,why=A.openOptions("fallback")
 		A.trace("fallback",{source="settings",state=opened and"client"or"refused",
 			reason=why},"ui")
 		if opened then
@@ -3248,6 +3257,159 @@ end
 
 function A.optionsWindowShown()
 	return windowShown()
+end
+
+local CLICK_FIELDS={erase="erase",store="storePanel",backup="backup",readcopy="readCopy",
+	paste="settingsPaste"}
+
+local hoveredRow
+
+local function bodyRefusal()
+	return"refused",window==nil and"not-built"or"closed"
+end
+
+function A.optionsClick(word)
+	if not windowShown()then
+		return bodyRefusal()
+	end
+	if CLICK_FIELDS[word]==nil then
+		return"refused","unknown"
+	end
+	return A.clickControl(window[CLICK_FIELDS[word]])
+end
+
+function A.optionsSwitch(word,state)
+	if not windowShown()then
+		return bodyRefusal()
+	end
+	local toggle
+	for _,check in pairs(window.checks or{})do
+		if type(check.spec)=="table"and type(check.spec.key)=="string"and check.spec.key:lower()==word then
+			toggle=check
+		end
+	end
+	if toggle==nil then
+		return"refused","unknown"
+	end
+	local db=A.db()
+	local ui=type(db)=="table"and type(db.ui)=="table"and db.ui or nil
+	local held=ui and ui.switchPutBack or nil
+	local wanted
+	if state=="back"then
+		if type(held)~="table"or held[toggle.spec.key]==nil then
+			return"refused","nothing-held"
+		end
+		wanted=held[toggle.spec.key]
+	else
+		wanted=state=="on"
+	end
+	if not(toggle:IsVisible()and toggle:IsEnabled())then
+		return A.clickControl(toggle)
+	end
+	local before=toggle.spec.get()and true or false
+	toggle:SetChecked(wanted)
+	local clicked,reason=A.clickControl(toggle)
+	if clicked~="clicked"then
+		return clicked,reason
+	end
+	db=A.db()
+	db.ui=db.ui or{}
+	if state=="back"then
+		db.ui.switchPutBack[toggle.spec.key]=nil
+		if next(db.ui.switchPutBack)==nil then
+			db.ui.switchPutBack=nil
+		end
+	else
+		db.ui.switchPutBack=db.ui.switchPutBack or{}
+		if db.ui.switchPutBack[toggle.spec.key]==nil then
+			db.ui.switchPutBack[toggle.spec.key]=before
+		end
+	end
+	return"clicked",toggle.spec.get()and"on"or"off"
+end
+
+function A.optionsHover(word)
+	if word==nil then
+		if hoveredRow~=nil then
+			hoveredRow:GetScript("OnLeave")(hoveredRow)
+			hoveredRow=nil
+		end
+		return"hidden"
+	end
+	if not windowShown()then
+		return bodyRefusal()
+	end
+	for _,pane in pairs(window.panes or{})do
+		for _,card in ipairs(pane.cards or{})do
+			for _,row in ipairs(card.rows or{})do
+				if type(row.key)=="string"and row.key:lower()==word then
+					if not row:IsVisible()then
+						return"refused","not-drawn"
+					end
+					if not row:IsMouseEnabled()or row:GetScript("OnEnter")==nil then
+						return"refused","no-mouse"
+					end
+					row:GetScript("OnEnter")(row)
+					hoveredRow=row
+					return"shown"
+				end
+			end
+		end
+	end
+	return"refused","unknown"
+end
+
+function A.optionsScroll(notches)
+	if not windowShown()then
+		return bodyRefusal()
+	end
+	local scroll=window.paneScroll
+	local wheel=scroll and scroll:GetScript("OnMouseWheel")
+	if wheel==nil then
+		return"refused","no-wheel"
+	end
+	if type(notches)=="number"then
+		for _=1,math.abs(notches)do
+			wheel(scroll,notches>0 and-1 or 1)
+		end
+	else
+		for _=1,200 do
+			local before=scroll:GetVerticalScroll()
+			wheel(scroll,notches=="top"and 1 or-1)
+			if scroll:GetVerticalScroll()==before then
+				break
+			end
+		end
+	end
+	return"scrolled",scroll:GetVerticalScroll(),scroll:GetVerticalScrollRange()
+end
+
+function A.optionsStep(key,which)
+	if not window then
+		return"not-built"
+	end
+	if not windowShown()then
+		return"closed"
+	end
+	local stepper=window[key]
+	local button=type(stepper)=="table"and(which=="plus"or which=="minus")and stepper[which]or nil
+	local handler=button and button:GetScript("OnClick")
+	if not(button and handler)then
+		return"not-drawn"
+	end
+	local region=stepper.row
+	while region and region~=window.paneHost do
+		if not region:IsShown()then
+			return"not-drawn"
+		end
+		region=region:GetParent()
+	end
+	local read,enabled=pcall(button.IsEnabled,button)
+	if read and not enabled then
+		return"refused","disabled"
+	end
+	handler(button,"LeftButton")
+	return"clicked"
 end
 
 function A.optionsSections()
@@ -3281,7 +3443,7 @@ function A.showOptionsSection(word,target)
 		},"ui")
 		return true
 	end
-	chosenPage=page
+	setChosenPage(page)
 	findText=""
 	local built=windowOrNil()
 	if built and built.paneScroll then

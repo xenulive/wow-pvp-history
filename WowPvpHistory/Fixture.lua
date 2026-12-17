@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -413,6 +413,21 @@ local function fixtureTalents(own)
 		pvp=pvp}
 end
 
+local FOREVER_BUILDS={
+	WARLOCK={"CIdBa0KAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWLKONE","CIdBa0KAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWLKTWO"},
+	PALADIN={"CIdBa0KAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPALONE","CIdBa0KAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPALTWO"},
+}
+
+local function foreverTalents(own)
+	local strings=type(own)=="table"and FOREVER_BUILDS[own.classToken]or nil
+	if strings==nil then
+		return nil
+	end
+	local honor=type(own.honor)=="number"and own.honor or 0
+	local group=honor%3==2 and 2 or 1
+	return{string=strings[group],group=group,pvp={}}
+end
+
 local function close(r,rows,noBuild)
 	local n=0
 	for i=1,#rows do
@@ -421,7 +436,9 @@ local function close(r,rows,noBuild)
 	end
 	r.participantCount=n
 	r.character=rows[1]and rows[1].guid or nil
-	if not noBuild and r.format~="duel"and r.format~="world"then
+	if noBuild=="forever"then
+		r.talents=foreverTalents(rows[1]and rows[1].p or nil)
+	elseif not noBuild and r.format~="duel"and r.format~="world"then
 		r.talents=fixtureTalents(rows[1]and rows[1].p or nil)
 	end
 	return r
@@ -752,7 +769,7 @@ local function foreverRecords(n,now,options,formats)
 				duration=duration,season=FIXTURE_SEASON,
 				map={name=map.name,instanceType="pvp",instanceId=map.instanceId},
 				columns=map.columns,result=won and"win"or"loss",
-				winnerFaction=won and 0 or 1,selfFaction=0}),rows,true)
+				winnerFaction=won and 0 or 1,selfFaction=0}),rows,"forever")
 			bg=bg+1
 		end
 		shiftRecords(out,now-3600-sessions.lastEnd)

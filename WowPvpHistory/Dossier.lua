@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -383,6 +383,42 @@ function A.paintTagRow(row,note,width)
 	row.box:SetWidth(free)
 	row:SetHeight(rows*A.metric("tagRow"))
 	return rows,offered
+end
+
+function A.clickDossierStep(host,scale,word)
+	local rating=A.repFromWord(word,scale)
+	local control=scale=="attitude"and host.attitude or host.rep
+	if rating==nil or rating=="none"then
+		return"refused","unknown"
+	end
+	for _,button in ipairs(control.steps)do
+		if button.ratingValue==rating then
+			return A.clickControl(button)
+		end
+	end
+	return"refused","unknown"
+end
+
+function A.clickDossierChip(host,tag)
+	local row=host.tagRow
+	for _,list in ipairs({row.tagButtons,row.suggestButtons})do
+		for _,button in ipairs(list)do
+			if type(button.tagValue)=="string"and button.tagValue:lower()==tag and button:IsShown()then
+				return A.clickControl(button)
+			end
+		end
+	end
+	return"refused","not-drawn"
+end
+
+function A.fillDossierTagBox(host,text)
+	local box=host.tagRow.box
+	if not box:IsVisible()then
+		return"refused","not-drawn"
+	end
+	box:SetText(text)
+	box:GetScript("OnTextChanged")(box,true)
+	return"filled"
 end
 
 local ENCOUNTER_COLUMNS={

@@ -1,11 +1,9 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
 -- License: MIT, see LICENSE
 local _,A=...
-
-local registered=false
 
 function A.tooltipEnabled()
 	local db=A.db()
@@ -31,29 +29,6 @@ function A.setTooltip(enabled)
 		A.notifyTooltipSetting()
 	end
 	return true
-end
-
-function A.tooltipAvailable()
-	return registered
-end
-
-local function tooltipGuid(tooltip)
-	if type(tooltip)~="table"and type(tooltip)~="userdata"then
-		return nil
-	end
-
-	local ok,data=pcall(function()
-		return tooltip:GetPrimaryTooltipData()
-	end)
-	if not(ok and type(data)=="table")then
-		return nil
-	end
-
-	local guid=data.guid
-	if type(guid)~="string"or not A.canRead(guid)or guid==""then
-		return nil
-	end
-	return guid
 end
 
 function A.tooltipBlock(tooltip,guid)
@@ -121,7 +96,7 @@ local function append(tooltip)
 		return
 	end
 
-	local guid=tooltipGuid(tooltip)
+	local guid=A.tooltipGuid(tooltip)
 	if not guid then
 		return
 	end
@@ -191,23 +166,4 @@ function A.tooltipSampleHide()
 	return was
 end
 
-local function register()
-	local processor=TooltipDataProcessor
-	if type(processor)~="table"or type(processor.AddTooltipPostCall)~="function"then
-		return false
-	end
-
-	local kind=Enum and Enum.TooltipDataType and Enum.TooltipDataType.Unit
-	if kind==nil then
-		return false
-	end
-
-	return(pcall(processor.AddTooltipPostCall,kind,function(tooltip)
-		local ok,err=pcall(append,tooltip)
-		if not ok then
-			A.noteError(err,"tooltip")
-		end
-	end))
-end
-
-registered=register()==true
+A.hookUnitTooltip(append)

@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -1306,6 +1306,15 @@ if type(A.registerWindowKind)=="function"then
 			A.containedPaint("player/window",paintWindow,frame)
 		end,
 	})
+end
+
+function A.playerWindowOf(guid)
+	return guid~=nil and open[guid]or nil
+end
+
+function A.removeCommentRow(frame,n)
+	local row=frame.commentRows[n]
+	return A.clickControl(row and row.remove)
 end
 
 function A.closePlayerWindows()

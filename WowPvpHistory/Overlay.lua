@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -58,12 +58,29 @@ local function stepped(figure)
 	return math.floor(figure/OPACITY_STEP+0.5)*OPACITY_STEP
 end
 
+local triedOff=false
+
 function A.overlayEnabled()
+	if triedOff then
+		return false
+	end
 	local db=A.db()
 	if not db or type(db.ui)~="table"then
 		return false
 	end
 	return db.ui.overlayShown==true
+end
+
+function A.tryOverlayOff(off)
+	local moved=triedOff~=(off==true)
+	triedOff=off==true
+	if moved then
+		if A.notifyOverlaySetting then
+			A.notifyOverlaySetting()
+		end
+		A.overlayRepaint("setting","try")
+	end
+	return moved
 end
 
 function A.setOverlay(enabled)

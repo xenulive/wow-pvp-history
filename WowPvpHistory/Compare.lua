@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -1414,6 +1414,17 @@ function A.reportCompare(words)
 			or("compare: no second tab for %s"):format(A.formatLabel(picked.format)))
 		return
 	end
-	A.say(("/pvph compare takes add, box, remove, clear, open, base, close, rows or tab, and %q is none of them")
+	if verb=="scroll"then
+		local notches=A.wholeArgument(words[3],-200,200)
+		if notches==nil or notches==0 then
+			A.say("/pvph compare scroll <notches>: down where positive and up where negative")
+			return
+		end
+		local outcome,offset=A.compareWheel(notches)
+		A.say(outcome=="scrolled"and("compare: the lobby table is at row offset %d"):format(offset)
+			or"compare: no lobby table that scrolls is on screen, so nothing scrolled")
+		return
+	end
+	A.say(("/pvph compare takes add, box, remove, clear, open, base, close, rows, tab or scroll, and %q is none of them")
 		:format(verb))
 end

@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -1020,6 +1020,18 @@ function A.hideCompareWindow()
 		return false
 	end
 	return(pcall(window.Hide,window))
+end
+
+function A.compareWheel(notches)
+	local box=window and window.lobbyBox
+	if box==nil or not box:IsVisible()then
+		return"refused","not-drawn"
+	end
+	local wheel=box:GetScript("OnMouseWheel")
+	for _=1,math.abs(notches)do
+		wheel(box,notches>0 and-1 or 1)
+	end
+	return"scrolled",window.lobbyOffset
 end
 
 function A.compareFrame()

@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -118,6 +118,88 @@ local START_TILES={
 
 function A.clientHasNoRatedMode()
 	return A.surnameClient()
+end
+
+local RANK_FACTION=2800
+local RANK_TOP=14
+
+local function wholeFigure(value)
+	if not A.canRead(value)or type(value)~="number"or value~=math.floor(value)then
+		return nil
+	end
+	return value
+end
+
+local function rankCall(api,member,...)
+	local fn=api[member]
+	if type(fn)~="function"then
+		return nil
+	end
+	local ok,value=pcall(fn,...)
+	if ok and A.canRead(value)then
+		return value
+	end
+	return nil
+end
+
+function A.rankTrack()
+	if not A.clientHasNoRatedMode()then
+		return nil,"rated-client"
+	end
+	local api=C_MajorFactions
+	if type(api)~="table"or type(api.GetMajorFactionProgressionInfo)~="function"then
+		return nil,"absent"
+	end
+	local ok,info=pcall(api.GetMajorFactionProgressionInfo,RANK_FACTION)
+	if not ok then
+		return nil,"threw"
+	end
+	if type(info)~="table"then
+		return nil,"nothing"
+	end
+	local rank=wholeFigure(info.renownLevel)
+	if rank==nil or rank<0 then
+		return nil,"nothing"
+	end
+	local weekHighest=wholeFigure(info.currentWeekProgressiveMaxLevel)
+	local weekPoints=nil
+	if weekHighest~=nil then
+		weekPoints=wholeFigure(rankCall(api,"GetTotalReputationForRenownLevel",RANK_FACTION,weekHighest))
+	end
+	return{
+		rank=rank,
+		points=wholeFigure(info.renownReputationEarned),
+		threshold=wholeFigure(info.renownLevelThreshold),
+		maxLevel=wholeFigure(info.maxLevel)or RANK_TOP,
+		weekHighest=weekHighest,
+		weekHighestPoints=weekPoints,
+		lastWeekHighest=wholeFigure(info.previousWeekProgressiveMaxLevel),
+		weeklyCapped=rankCall(api,"IsWeeklyRenownCapped",RANK_FACTION)==true,
+	}
+end
+
+function A.rankCell(track)
+	if type(track)~="table"then
+		return{state="unread",title="-",line="not read yet"}
+	end
+	local rank,top=track.rank,track.maxLevel or RANK_TOP
+	local faction=A.playerFaction()
+	local title=rank==0 and"No rank yet"or A.pvpRankTitle(rank,faction)or("Rank %d"):format(rank)
+	local cell={title=title,count=("%d of %d"):format(rank,top)}
+	if type(track.points)=="number"and type(track.threshold)=="number"and track.threshold>0 then
+		cell.fraction=math.max(0,math.min(1,track.points/track.threshold))
+	end
+	if rank>=top then
+		cell.state,cell.tone,cell.fraction,cell.line="top","win",1,"top rank"
+	elseif track.weeklyCapped then
+		cell.state,cell.tone,cell.line="capped","dimmer","highest rank for the week reached"
+	else
+		local nextName=rank==0 and"rank 1"or A.pvpRankTitle(rank+1,faction)or("rank %d"):format(rank+1)
+		cell.state=rank==0 and"none"or"ranked"
+		cell.tone="accent"
+		cell.line=cell.fraction~=nil and("%d of %d to %s"):format(track.points,track.threshold,nextName)or nil
+	end
+	return cell
 end
 
 function A.specWord(plural)
@@ -640,6 +722,28 @@ local function solvedOutcomes(record)
 	return nil
 end
 
+local function mapAverages(row,record)
+	local seconds=A.recordSeconds(record)
+	if seconds~=nil then
+		row.lengthTotal=(row.lengthTotal or 0)+seconds
+		row.lengthCount=(row.lengthCount or 0)+1
+	end
+	local own=type(record.participants)=="table"and record.character~=nil
+		and record.participants[record.character]or nil
+	if type(own)~="table"then
+		return
+	end
+	if type(own.honor)=="number"then
+		row.honorTotal=(row.honorTotal or 0)+own.honor
+		row.honorCount=(row.honorCount or 0)+1
+		row.honorAny=row.honorAny or own.honor>0
+	end
+	if type(own.killingBlows)=="number"then
+		row.kbTotal=(row.kbTotal or 0)+own.killingBlows
+		row.kbCount=(row.kbCount or 0)+1
+	end
+end
+
 function A.mapTally(format,season,character,bound,comp)
 	local rows,order={},{}
 	local considered,decided,unplaced=0,0,0
@@ -712,6 +816,7 @@ function A.mapTally(format,season,character,bound,comp)
 
 				if A.tallyVerdict(row,record)then
 					decided=decided+1
+					mapAverages(row,record)
 				end
 			end
 		end
@@ -2098,6 +2203,183 @@ function A.zoneTally(season,character,bound)
 		return a.order<b.order
 	end)
 	return rows,unplaced,read
+end
+
+local KILL_WINDOWS={
+	{key="today",label="Today"},
+	{key="week",label="This week"},
+	{key="month",label="This month"},
+	{key="all",label="All time"},
+}
+
+function A.killWindows()
+	local out={}
+	for i=1,#KILL_WINDOWS do
+		out[i]={key=KILL_WINDOWS[i].key,label=KILL_WINDOWS[i].label}
+	end
+	return out
+end
+
+function A.killWindowLabel(key)
+	for i=1,#KILL_WINDOWS do
+		if KILL_WINDOWS[i].key==key then
+			return KILL_WINDOWS[i].label
+		end
+	end
+	return nil
+end
+
+function A.killWindowStart(key,now)
+	if type(now)~="number"then
+		return nil
+	end
+	if key=="today"then
+		return dayOpening(now)
+	end
+	if key=="week"or key=="month"then
+		return(columnOpening(now,key))
+	end
+	return nil
+end
+
+function A.victimBlowTimes(record,row)
+	local times,timed={},{}
+	if type(row)~="table"or type(row.deaths)~="number"or row.deaths<1 then
+		return times,timed
+	end
+	local stored=type(row.blowEpochs)=="table"and row.blowEpochs or{}
+	local ended=type(record)=="table"and type(record.completedEpoch)=="number"and record.completedEpoch
+		or false
+	for i=1,math.floor(row.deaths)do
+		local at=stored[i]
+		timed[i]=type(at)=="number"
+		times[i]=timed[i]and at or ended
+	end
+	return times,timed
+end
+
+local function mostKilledFirst(a,b)
+	if a.kills~=b.kills then
+		return a.kills>b.kills
+	end
+	if(a.lastEpoch or 0)~=(b.lastEpoch or 0)then
+		return(a.lastEpoch or 0)>(b.lastEpoch or 0)
+	end
+	if a.unnamed~=b.unnamed then
+		return not a.unnamed
+	end
+	return tostring(a.sortName)<tostring(b.sortName)
+end
+
+function A.killedTally(key,season,character,bound,now)
+	local rows,info={},{read=0,kills=0,unnamed=0,untimed=0,undated=0}
+	local db=A.db()
+	if not(db and type(db.matches)=="table")then
+		return rows,info
+	end
+	local start=A.killWindowStart(key,now)
+	local byGuid,order={},{}
+	local follow=A.paintFollowSet("world",season,character,bound)
+	for i=1,#db.matches do
+		local record=db.matches[i]
+		if type(record)=="table"and(follow==nil or follow[record]==true)and record.format=="world"
+			and(season==nil or A.recordInSeason(record,season))
+			and A.recordedBy(record,character)and A.recordSince(record,bound)
+			and type(record.participants)=="table"then
+			info.read=info.read+1
+			local zone=type(record.map)=="table"and A.readableString(record.map.name)or nil
+			for guid,row in pairs(record.participants)do
+				if type(guid)=="string"and type(row)=="table"and row.side=="against"then
+					local times,timed=A.victimBlowTimes(record,row)
+					local counted,newest,untimed,undated=0,nil,0,0
+					for b=1,#times do
+						local at=times[b]
+						if start==nil or(at~=false and at>=start)then
+							counted=counted+1
+							if at~=false and(newest==nil or at>newest)then
+								newest=at
+							end
+							if not timed[b]then
+								untimed=untimed+1
+								undated=undated+(at==false and 1 or 0)
+							end
+						end
+					end
+					if counted>0 then
+						local held=byGuid[guid]
+						if not held then
+							held={guid=guid,kills=0,outings=0,outingSet={}}
+							byGuid[guid]=held
+							order[#order+1]=guid
+						end
+						held.kills=held.kills+counted
+						held.outings=held.outings+1
+						held.outingSet[record]=true
+						info.untimed,info.undated=info.untimed+untimed,info.undated+undated
+						local newer=held.lastEpoch==nil or(newest~=nil and newest>=held.lastEpoch)
+						if newer then
+							held.lastEpoch=newest or held.lastEpoch
+							held.zone=zone or held.zone
+						end
+						local name=A.readableString(row.name)
+						if name~=nil and(newer or held.name==nil)then
+							held.name=name
+						end
+						local token=A.readableString(row.classToken)
+						if token~=nil and(newer or held.classToken==nil)then
+							held.classToken=token
+							held.class=A.readableString(row.class)or held.class
+						end
+					end
+				end
+			end
+		end
+	end
+	local players=type(db.players)=="table"and db.players or{}
+	local byClass={}
+	for i=1,#order do
+		local held=byGuid[order[i]]
+		if held.name==nil then
+			local entry=players[held.guid]
+			held.name=type(entry)=="table"and A.readableString(entry.name)or nil
+		end
+		info.kills=info.kills+held.kills
+		if held.name~=nil then
+			held.key,held.sortName=held.guid,held.name
+			rows[#rows+1]=held
+		else
+			local classKey="class:"..(held.classToken or"none")
+			local bucket=byClass[classKey]
+			if not bucket then
+				bucket={key=classKey,unnamed=true,kills=0,outings=0,outingSet={},
+					classToken=held.classToken,class=held.class,sortName=classKey}
+				byClass[classKey]=bucket
+				rows[#rows+1]=bucket
+				info.unnamed=info.unnamed+1
+			end
+			bucket.kills=bucket.kills+held.kills
+			for record in pairs(held.outingSet)do
+				if not bucket.outingSet[record]then
+					bucket.outingSet[record]=true
+					bucket.outings=bucket.outings+1
+				end
+			end
+			if bucket.lastEpoch==nil or(held.lastEpoch~=nil and held.lastEpoch>bucket.lastEpoch)then
+				bucket.lastEpoch=held.lastEpoch or bucket.lastEpoch
+				bucket.zone=held.zone or bucket.zone
+			end
+			bucket.class=bucket.class or held.class
+		end
+	end
+	for i=1,#rows do
+		rows[i].unnamed=rows[i].unnamed==true
+		rows[i].outingSet=nil
+		rows[i].guid=not rows[i].unnamed and rows[i].guid or nil
+		rows[i].className=rows[i].classToken~=nil and className(rows[i].classToken,rows[i].class)
+			or rows[i].class
+	end
+	table.sort(rows,mostKilledFirst)
+	return rows,info
 end
 
 local COMP_FORMATS={arena=true,arena2=true,arena3=true,["arena-unrated"]=true,shuffle=true}

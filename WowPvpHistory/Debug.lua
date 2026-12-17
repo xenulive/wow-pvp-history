@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -61,7 +61,7 @@ local FIELDS={
 	"capped",
 	"total","strip","plot",
 	"head","tiles","note",
-	"tileValues","descForm",
+	"tileValues","descForm","creditLines",
 	"reading","lines",
 	"noteAt",
 	"noted",
@@ -172,6 +172,7 @@ local FIELDS={
 	"fixtureDropped",
 	"ladder",
 	"unplaced",
+	"kills","unnamed","untimed",
 	"with","against","matchWith","matchAgainst",
 	"marked",
 	"sort","repStep","attitudeStep","fmt","sections",
@@ -192,6 +193,7 @@ local FIELDS={
 	"d",
 	"tries","cls","tok",
 	"killLine",
+	"recap",
 	"realmRules","rulesAbsent","rulesThrew",
 	"measured","drawnWidth","reserved",
 	"roundsRoom","roundsNeed","roundsMeasured",
@@ -226,6 +228,7 @@ local FIELDS={
 	"pillOrder",
 	"numbered","rowIcons","rowHeight",
 	"ratedRows",
+	"averages","averagesDropped",
 	"seasonBreaks","icons","squares",
 	"stripSeason",
 	"stripFloor","widthFrom",
@@ -273,7 +276,7 @@ local FIELDS={
 	"yielded",
 	"rateClause","rateSign",
 	"pick",
-	"pvpTalents","loadoutRead","heroRead",
+	"pvpTalents","loadoutRead","heroRead","talentGroup",
 	"earlier","bestsSet",
 	"bestCols","leftOutWins",
 	"buildSpecs","beforeBuilds","unreadBuilds",
@@ -318,7 +321,7 @@ local FIELDS={
 	"mmrLine",
 	"readingKeys",
 	"follow","seasonCard","cardFold","graphFoldBy",
-	"recommended","active",
+	"recommended","active","loadSystem",
 	"centered","offsetX","offsetY",
 	"starred","remembered","since",
 	"row","propagate","hintForm",
@@ -328,10 +331,13 @@ local FIELDS={
 	"trendRows",
 	"streak","nudge","rosterLink","best",
 	"milestones",
+	"medals","medalTies","medalBattlegrounds",
 	"nextTier","goal","tierDistance",
 	"weekRated","weekStart",
+	"rank","rankPoints","rankThreshold","weekHighest","weekHighestPoints","weeklyCapped",
+	"honorWeek","honorBg","perHourSession","perHourDay","honorCut","week",
 	"stripCells",
-	"followSet","detailFigures","seasonPace","seasonFigures",
+	"followSet","detailFigures","seasonPace","seasonFigures","medalTally",
 	"present",
 	"help",
 	"tonight",
@@ -347,6 +353,7 @@ local FIELDS={
 	"widgetX","widgetY","stripX","stripY",
 	"hostRoom",
 	"realmLeft",
+	"nameplateShowSelf","statusTextDisplay","statusText","taintLog",
 }
 
 function A.debugFields()
@@ -373,7 +380,7 @@ typed("number",{
 	"alpha","level","gripX","gripY","pillRoom",
 	"restriction","rounds","rows","kept","duplicate","skipped","charsKept","charsTaken","charsBoth","attempt","off","bracket","n","season",
 	"arena","winner","winnerOdd","out","from","gap","mmr","noRow","rowThrew","noGuid","secretGuid",
-	"left","seg","total","strip","plot","reading","lines","players","notes","incomplete",
+	"left","seg","total","strip","plot","reading","lines","creditLines","players","notes","incomplete",
 	"drops","stored","shown","tagLines","tagCut","noteMarks","readAgainst","readWith",
 	"readSummed","found","repaired","folded","ceiling","tagged","untagged","unchanged",
 	"atCap","bots","pruned","handed","roundsLeft","roundsPartial","mmrRead","mmrDash","mmrMulti","mmrFlat","list","listW","listH",
@@ -413,7 +420,7 @@ typed("number",{
 	"selfFaction","mmr0","rating0","ratingNew0","mmr1","rating1","ratingNew1","rowsYours","rowsTheirs",
 	"count","fromColumn","toColumn","healerless","pairTally","partnerTally",
 	"picked","open","dimmed","blockMid","squareMid",
-	"tabs","lobbyRows","roundLines","healerSeats",
+	"tabs","lobbyRows","roundLines","healerSeats","kills","unnamed","untimed",
 })
 typed("string",{
 	"state","keptIn","format","source","reason","build","version","ids","tint","noteAt",
@@ -436,11 +443,11 @@ typed("string",{
 	"screen","windowsReset","announcementsReset","sides","to","slot","tileValues","descForm","sortColumn",
 	"rateSign","bestsSet","tabLabel","rangeWord","countHidden",
 	"cardSet","soleView","lineScope","boxScope","scaleFrom","placesStored","stripBody","headIcon",
-	"outcome","mark","chatEvent","art","gripSeat",
+	"mark","chatEvent","art","gripSeat","loadSystem",
 	"action","rowKeys","hiddenRows","fit","sameRows","tab","foldedRows",
 	"reason0","reason1","formFrom","rowKind","chipFill","chipEdge","placedFrom",
 	"metSide","headForm","selfClass","headRole",
-	"mmrLine","readingKeys","pick","path","fell",
+	"mmrLine","readingKeys","pick","path","fell","averages","averagesDropped",
 })
 typed("boolean",{
 	"pairsRead",
@@ -464,6 +471,8 @@ typed("number string",{
 typed("boolean string",{
 	"early",
 })
+typed("boolean string",{"opened"})
+typed("boolean string",{"outcome"})
 typed("number",{"rest"})
 typed("number",{"round","mates"})
 typed("string",{"binding"})
@@ -473,6 +482,7 @@ typed("boolean",{"largeText","dense"})
 typed("boolean",{"realms"})
 typed("string",{"clock"})
 typed("boolean",{"played"})
+typed("number",{"talentGroup"})
 typed("boolean",{"centered"})
 typed("number string",{"offsetX","offsetY"})
 typed("number",{"keep","freed","carried","keys","unknown"})
@@ -494,14 +504,15 @@ typed("boolean",{"remembered"})
 typed("number",{"share","trendRows"})
 typed("string",{"streak","nudge"})
 typed("boolean",{"rosterLink","best"})
-typed("number",{"milestones"})
+typed("number",{"milestones","medalBattlegrounds"})
+typed("string",{"medals","medalTies"})
 typed("string",{"goal","weekRated"})
 typed("number",{"weekStart"})
-typed("number",{"stripCells","followSet","detailFigures","seasonPace","seasonFigures"})
+typed("number",{"stripCells","followSet","detailFigures","seasonPace","seasonFigures","medalTally"})
 typed("string",{"cardFold","graphFoldBy","recommended","active"})
 typed("boolean",{"present"})
 typed("string",{"tonight","secondFormat","secondRecords"})
-typed("string",{"killLine","realmRules","rulesAbsent","rulesThrew"})
+typed("string",{"killLine","realmRules","rulesAbsent","rulesThrew","recap"})
 typed("number",{"renumbered","cut","headTop","titleBottom","keyWidth","keyCut","gridCut","over","heightRoom"})
 typed("boolean",{"readScroll"})
 typed("number",{"titleSize","titleBoxTop","titleBoxBottom","barTop","barBottom","clearAbove","clearBelow"})
@@ -509,11 +520,17 @@ typed("boolean",{"titleMeasured","titleFit"})
 typed("number",{"widgetX","widgetY","stripX","stripY"})
 typed("number",{"hostRoom"})
 typed("boolean",{"realmLeft"})
+typed("string",{"nameplateShowSelf","statusTextDisplay","statusText","taintLog"})
 typed("string",{"formatSet","honorAs","rankForm"})
 typed("number",{"cardPairs"})
 typed("string",{"cardFit"})
 typed("number",{"rateSubForm"})
 typed("boolean",{"rateSubFit"})
+typed("number",{"rankPoints","rankThreshold","weekHighest","weekHighestPoints","honorWeek","honorBg",
+	"perHourSession","perHourDay","week"})
+typed("number string",{"rank"})
+typed("boolean",{"weeklyCapped"})
+typed("string",{"honorCut"})
 
 function A.debugFieldType(key)
 	local set=FIELD_TYPES[key]
@@ -596,8 +613,10 @@ local function uiState(create)
 	return db.ui
 end
 
+local triedOff=false
+
 function A.debugEnabled()
-	if not A.db()then
+	if triedOff or not A.db()then
 		return false
 	end
 	local ui=uiState(false)
@@ -612,17 +631,38 @@ function A.debugTextEnabled()
 	return ui~=nil and ui.debugText==true
 end
 
+local function ringMoved()
+	refreshSettingsWindow()
+	if not A.debugEnabled()and type(A.storeWindowShown)=="function"and A.storeWindowShown()
+		and type(A.hideStoreWindow)=="function"then
+		pcall(A.hideStoreWindow)
+	end
+end
+
 function A.setDebug(enabled)
 	local ui=uiState(true)
 	if not ui then
 		return false
 	end
+	triedOff=false
 	ui.debug=enabled==true
-	refreshSettingsWindow()
-	if not ui.debug and type(A.storeWindowShown)=="function"and A.storeWindowShown()
-		and type(A.hideStoreWindow)=="function"then
-		pcall(A.hideStoreWindow)
+	ringMoved()
+	return true
+end
+
+function A.tryDebugOff(off)
+	local moved=triedOff~=(off==true)
+	if not moved then
+		return false
 	end
+	if off==true then
+		A.trace("setting",{source="debug-try",state="off"},"data")
+	end
+	triedOff=off==true
+	if off~=true then
+		A.trace("setting",{source="debug-try",state=tostring(A.debugEnabled())},"data")
+	end
+	ringMoved()
 	return true
 end
 
@@ -1177,6 +1217,141 @@ function A.openDebugExport()
 	end
 
 	return true,said
+end
+
+local TAINT_TEST_SETTINGS={"nameplateShowSelf","statusTextDisplay","statusText","taintLog"}
+
+local TAINT_TEST_ON={nameplateShowSelf="1",taintLog="1"}
+local TAINT_TEST_TEXT={statusTextDisplay="NUMERIC",statusText="1"}
+
+function A.taintTestSettings()
+	local read=C_CVar and C_CVar.GetCVar
+	local out={}
+	for i=1,#TAINT_TEST_SETTINGS do
+		local name=TAINT_TEST_SETTINGS[i]
+		local value=A.guardedCall(read,name)
+		out[name]=type(value)=="string"and value or nil
+	end
+	return out
+end
+
+function A.taintTestTextShown(values)
+	return values.statusText=="1"and values.statusTextDisplay~=nil and values.statusTextDisplay~="NONE"
+end
+
+local function newestTaintTest()
+	local entries=A.debugEntries()
+	for i=#entries,1,-1 do
+		local entry=entries[i]
+		if entry.cat=="data"and entry.ev=="taint-test"and(entry.state=="on"or entry.state=="off")then
+			return entry
+		end
+	end
+	return nil
+end
+
+local function settingsLine(values)
+	local parts={}
+	for i=1,#TAINT_TEST_SETTINGS do
+		local name=TAINT_TEST_SETTINGS[i]
+		parts[i]=("%s=%s"):format(name,values[name]or"none")
+	end
+	return table.concat(parts," ")
+end
+
+local function writeSettings(wanted)
+	local write=C_CVar and C_CVar.SetCVar
+	local refused={}
+	for i=1,#TAINT_TEST_SETTINGS do
+		local name=TAINT_TEST_SETTINGS[i]
+		local value=wanted[name]
+		if value~=nil then
+			local ok,stored=pcall(write,name,value)
+			if not ok or stored==false then
+				refused[#refused+1]=name
+			end
+		end
+	end
+	return refused
+end
+
+local function traceTaint(state,values,reason)
+	A.trace("taint-test",{
+		source="client",state=state,reason=reason,
+		nameplateShowSelf=values.nameplateShowSelf,statusTextDisplay=values.statusTextDisplay,
+		statusText=values.statusText,taintLog=values.taintLog,
+	},"data")
+end
+
+function A.taintTest(word)
+	local said,say=A.chatCollector()
+	local now=A.taintTestSettings()
+
+	if word==nil then
+		local newest=newestTaintTest()
+		say(("taint test settings: %s, set up: %s"):format(settingsLine(now),
+			(newest and newest.state=="on")and"yes"or"no"))
+		traceTaint("read",now)
+		return said
+	end
+
+	if word~="on"and word~="off"then
+		say(("/pvph debug taint [on||off]: %q is neither"):format(word))
+		return said
+	end
+
+	if not A.debugEnabled()then
+		say("the debug ring is off, and the taint test keeps the values it puts back there. /pvph debug on first")
+		return said
+	end
+	if A.inCombatLockdown()then
+		say("the taint test changes client settings, which waits until combat ends")
+		return said
+	end
+
+	local newest=newestTaintTest()
+	if word=="on"then
+		if newest and newest.state=="on"then
+			say(("the taint test is already set up, holding %s to put back. /pvph debug taint off puts them back")
+				:format(settingsLine(newest)))
+			return said
+		end
+		traceTaint("on",now)
+		local wanted={}
+		for name,value in pairs(TAINT_TEST_ON)do
+			wanted[name]=value
+		end
+		if not A.taintTestTextShown(now)then
+			for name,value in pairs(TAINT_TEST_TEXT)do
+				wanted[name]=value
+			end
+		end
+		local refused=writeSettings(wanted)
+		local after=A.taintTestSettings()
+		say(("taint test set up: %s, was %s"):format(settingsLine(after),settingsLine(now)))
+		if#refused>0 then
+			say("the client did not take "..table.concat(refused,", "))
+		end
+		return said
+	end
+
+	if not(newest and newest.state=="on")then
+		say("the taint test is not set up, so there is nothing to put back")
+		return said
+	end
+	local wanted={}
+	for i=1,#TAINT_TEST_SETTINGS do
+		local name=TAINT_TEST_SETTINGS[i]
+		wanted[name]=type(newest[name])=="string"and newest[name]or nil
+	end
+	local refused=writeSettings(wanted)
+	local after=A.taintTestSettings()
+	traceTaint("off",after,#refused>0 and"refused"or nil)
+	say(("taint test put back: %s"):format(settingsLine(after)))
+	if#refused>0 then
+		say("the client did not take "..table.concat(refused,", "))
+	end
+	return said
 end
 
 A.on("PLAYER_LOGIN",function()

@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -40,6 +40,34 @@ end
 
 function A.matchIdText(id)
 	return tostring(id)
+end
+
+function A.heldIdRange(list)
+	local real,generated=nil,nil
+	for i=1,type(list)=="table"and#list or 0 do
+		local id=type(list[i])=="table"and list[i].id or nil
+		if type(id)=="number"then
+			real=math.max(real or id,id)
+		elseif type(id)=="string"then
+			local n=tonumber(id:match("^F(%d+)$"))
+			if n then
+				generated=math.max(generated or n,n)
+			end
+		end
+	end
+	local generatedText=generated and("F%d"):format(generated)or nil
+	if real and generatedText then
+		return("%d and %s"):format(real,generatedText)
+	end
+	return real and("%d"):format(real)or generatedText
+end
+
+function A.missingIdText(id)
+	local db=A.db()
+	local list=db and db.matches or nil
+	local text=("no stored match has id %s. %d recorded"):format(tostring(id),list and#list or 0)
+	local range=A.heldIdRange(list)
+	return range and("%s, ids run to %s"):format(text,range)or text
 end
 
 function A.matchWalk(list,id)
@@ -3873,14 +3901,17 @@ function A.pvpRank(_record,participant)
 	if type(level)~="number"or level<1 or level>14 or level~=math.floor(level)then
 		return nil
 	end
-	local faction=participant.faction
+	return level,A.pvpRankTitle(level,participant.faction)
+end
+
+function A.pvpRankTitle(level,faction)
 	local ranks=type(Enum)=="table"and Enum.PvPRanks or nil
 	local first=type(ranks)=="table"and ranks.Rank_1 or nil
-	if type(first)~="number"or(faction~=0 and faction~=1)then
-		return level,nil
+	if type(level)~="number"or type(first)~="number"or(faction~=0 and faction~=1)then
+		return nil
 	end
 	local title=_G[("PVP_RANK_%d_%d"):format(first+level-1,faction)]
-	return level,(type(title)=="string"and title~="")and title or nil
+	return(type(title)=="string"and title~="")and title or nil
 end
 
 function A.pvpRankText(level,title)

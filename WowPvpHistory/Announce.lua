@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -27,12 +27,24 @@ local lastShown
 
 local reconsider
 
+local session={off=false,figures={}}
+
 function A.announceEnabled()
 	local db=A.db()
-	if not db then
+	if session.off or not db then
 		return false
 	end
 	return type(db.ui)~="table"or db.ui.announce~=false
+end
+
+function session.switchMoved(off,source)
+	if A.notifyAnnounceSetting then
+		A.notifyAnnounceSetting()
+	end
+	if off and A.announcePreviewEnd()then
+		A.trace("announce",{reason="preview-ended",source=source})
+	end
+	reconsider(off and"off"or"on")
 end
 
 function A.setAnnounce(enabled)
@@ -40,21 +52,24 @@ function A.setAnnounce(enabled)
 	if not db then
 		return false
 	end
+	session.off=false
 	db.ui=db.ui or{}
 	if enabled==false then
 		db.ui.announce=false
 	else
 		db.ui.announce=nil
 	end
-
-	if A.notifyAnnounceSetting then
-		A.notifyAnnounceSetting()
-	end
-	if enabled==false and A.announcePreviewEnd()then
-		A.trace("announce",{reason="preview-ended",source="switch"})
-	end
-	reconsider(enabled==false and"off"or"on")
+	session.switchMoved(enabled==false,"switch")
 	return true
+end
+
+function A.tryAnnounceOff(off)
+	local moved=session.off~=(off==true)
+	session.off=off==true
+	if moved then
+		session.switchMoved(not A.announceEnabled(),"try")
+	end
+	return moved
 end
 
 local function readingOn(key)
@@ -101,7 +116,7 @@ function A.setAnnounceRematch(enabled)
 	return storeReading("announceRematch",enabled,A.notifyAnnounceRematchSetting)
 end
 
-local TIME_MIN,TIME_MAX,TIME_STEP,TIME_DEFAULT=2,30,1,5
+local TIME={min=2,max=30,step=1,default=5}
 
 local OLD_TIME_ONE_NAME=5
 
@@ -130,6 +145,9 @@ local function rounded(value,min,max,step)
 end
 
 local function storedFigure(key,min,max,step,default)
+	if session.figures[key]~=nil then
+		return session.figures[key]
+	end
 	local db=A.db()
 	if not db or type(db.ui)~="table"then
 		return default
@@ -146,6 +164,7 @@ local function storeFigure(key,value,min,max,step,default,notify,redraw)
 	if want==nil then
 		return false
 	end
+	session.figures[key]=nil
 	db.ui=db.ui or{}
 	db.ui[key]=want~=default and want or nil
 
@@ -158,12 +177,27 @@ local function storeFigure(key,value,min,max,step,default,notify,redraw)
 	return true
 end
 
+function session.holdFigure(key,value,min,max,step,notify)
+	local want=nil
+	if value~=nil then
+		want=rounded(value,min,max,step)
+		if want==nil then
+			return false
+		end
+	end
+	session.figures[key]=want
+	if notify then
+		notify()
+	end
+	return true
+end
+
 function A.announceTime()
-	return storedFigure("announceSeconds",TIME_MIN,TIME_MAX,TIME_STEP,TIME_DEFAULT)
+	return storedFigure("announceSeconds",TIME.min,TIME.max,TIME.step,TIME.default)
 end
 
 function A.announceTimeRange()
-	return TIME_MIN,TIME_MAX,TIME_STEP,TIME_DEFAULT
+	return TIME.min,TIME.max,TIME.step,TIME.default
 end
 
 function A.announceSecondsFromPercent(percent)
@@ -171,7 +205,7 @@ function A.announceSecondsFromPercent(percent)
 		return nil
 	end
 	local seconds=math.floor(percent*OLD_TIME_ONE_NAME/100+0.5)
-	return math.max(TIME_MIN,math.min(TIME_MAX,seconds))
+	return math.max(TIME.min,math.min(TIME.max,seconds))
 end
 
 function A.convertAnnounceTime()
@@ -183,7 +217,7 @@ function A.convertAnnounceTime()
 	db.ui.announceTime=nil
 	local seconds=A.announceSecondsFromPercent(percent)
 	if seconds and db.ui.announceSeconds==nil then
-		db.ui.announceSeconds=seconds~=TIME_DEFAULT and seconds or nil
+		db.ui.announceSeconds=seconds~=TIME.default and seconds or nil
 	end
 	A.trace("settings",{
 		source="announce-time-converted",
@@ -198,8 +232,19 @@ A.on("PLAYER_LOGIN",function()
 end)
 
 function A.setAnnounceTime(value)
-	return storeFigure("announceSeconds",value,TIME_MIN,TIME_MAX,TIME_STEP,TIME_DEFAULT,
+	return storeFigure("announceSeconds",value,TIME.min,TIME.max,TIME.step,TIME.default,
 		A.notifyAnnounceTimeSetting)
+end
+
+function A.tryAnnounceTime(value)
+	return session.holdFigure("announceSeconds",value,TIME.min,TIME.max,TIME.step,A.notifyAnnounceTimeSetting)
+end
+
+function A.stepAnnounceTime(value)
+	if session.figures.announceSeconds~=nil then
+		return A.tryAnnounceTime(value)
+	end
+	return A.setAnnounceTime(value)
 end
 
 function A.announceSize()
@@ -3206,6 +3251,18 @@ function A.setToastSeconds(value)
 		TOAST_TIME.default,A.notifyToastSecondsSetting)
 end
 
+function A.tryToastSeconds(value)
+	return session.holdFigure("toastSeconds",value,TOAST_TIME.min,TOAST_TIME.max,TOAST_TIME.step,
+		A.notifyToastSecondsSetting)
+end
+
+function A.stepToastSeconds(value)
+	if session.figures.toastSeconds~=nil then
+		return A.tryToastSeconds(value)
+	end
+	return A.setToastSeconds(value)
+end
+
 function A.toastLocked()
 	local db=A.db()
 	if not db or type(db.ui)~="table"then
@@ -3607,9 +3664,24 @@ function A.resetToastPosition()
 	return stored
 end
 
-local function reportToastSeconds(figure)
+local function reportToastSeconds(figure,extra)
 	local min,max,step=A.toastSecondsRange()
 	local was=A.toastSeconds()
+	if figure~=nil and figure:lower()=="try"then
+		local how=extra and extra:lower()or nil
+		if how=="stored"then
+			A.tryToastSeconds(nil)
+			A.say(("the result card time is back on its stored figure: %d seconds"):format(A.toastSeconds()))
+			return
+		end
+		local want=A.decimalArgument(extra)
+		if want==nil or not A.tryToastSeconds(want)then
+			A.say(("/pvph toast seconds try takes %d to %d in steps of %d, or stored"):format(min,max,step))
+			return
+		end
+		A.say(("the result card time is %d seconds for this session, from %d seconds"):format(A.toastSeconds(),was))
+		return
+	end
 	if figure==nil then
 		A.say(("the result card stays up for %d seconds"):format(was))
 		return
@@ -3623,9 +3695,9 @@ local function reportToastSeconds(figure)
 	A.say(("the result card time is %d seconds, from %d seconds"):format(A.toastSeconds(),was))
 end
 
-function A.reportToast(word,figure)
+function A.reportToast(word,figure,extra)
 	if word=="seconds"then
-		reportToastSeconds(figure)
+		reportToastSeconds(figure,extra)
 		return
 	end
 	if word=="on"or word=="off"then

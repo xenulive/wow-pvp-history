@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -52,22 +52,10 @@ local function tabHoldsIncomplete(format)
 	return format==nil or format=="unknown"
 end
 
-local TITLE_CREDIT="by Xenu-Sentinels"
-local TITLE_CREDIT_CLASS="WARLOCK"
-
 local TITLE_TAGLINE="Every arena, every battleground, every opponent, remembered."
 
 function A.windowFootLine()
-	return TITLE_TAGLINE,
-		("%s %s %s"):format(A.displayName(),tostring(A.version or"unknown"),TITLE_CREDIT)
-end
-
-function A.windowCredit()
-	return TITLE_CREDIT
-end
-
-function A.windowCreditClass()
-	return TITLE_CREDIT_CLASS
+	return TITLE_TAGLINE,A.footCredit(A.version)
 end
 
 local repaintEverything
@@ -2015,6 +2003,27 @@ function rowSurface.drawnRow(id,kind)
 	return found
 end
 
+function A.clickFirstKilledRow()
+	local box=window and window.askPane and window.askPane.box or nil
+	if not box or type(box.ForEachFrame)~="function"then
+		return"refused","not-drawn"
+	end
+	local first,firstIndex=nil,nil
+	pcall(box.ForEachFrame,box,function(element)
+		local okShown,shown=pcall(element.IsShown,element)
+		local okI,index=pcall(element.GetElementDataIndex,element)
+		if element.openPlayer~=nil and okShown and shown and okI and type(index)=="number"
+			and(firstIndex==nil or index<firstIndex)then
+			first,firstIndex=element,index
+		end
+	end)
+	if first==nil then
+		return"refused","not-drawn"
+	end
+	first:GetScript("OnClick")(first,"LeftButton")
+	return"clicked",firstIndex
+end
+
 function A.openRowMenuFor(id,via)
 	local row=rowSurface.drawnRow(id)
 	local owner=row or(window and window.listHost)or nil
@@ -2037,6 +2046,11 @@ function rowSurface.paintTooltip(owner,record,via,rowKind)
 	local lines,kinds=build(record)
 	if type(lines)~="table"or#lines==0 then
 		return nil
+	end
+	local deaths=not left and A.deathCount(record)or nil
+	if deaths~=nil then
+		lines[#lines+1]={kind="deaths",text=("Deaths in DeathHistory: %d"):format(deaths),
+			tone="dim"}
 	end
 	local drew=pcall(function()
 		GameTooltip:SetOwner(owner,"ANCHOR_RIGHT")
@@ -2165,6 +2179,23 @@ function A.showRowTooltipFor(id,kind)
 	return"shown",#lines
 end
 
+function A.clickHistoryRow(id)
+	local body=A.windowBodyShown()
+	if body~="history"then
+		return"refused",body==nil and"closed"or"body"
+	end
+	if not A.match(id)then
+		return"refused","no-record"
+	end
+	local row=rowSurface.drawnRow(id,"match")
+	local click=row and row:GetScript("OnClick")or nil
+	if type(click)~="function"then
+		return"refused","not-drawn"
+	end
+	click(row,"LeftButton")
+	return"clicked"
+end
+
 function A.windowDropdown(which)
 	if window==nil then
 		return nil
@@ -2222,25 +2253,47 @@ function A.closeWindowDropdowns()
 	return closed
 end
 
-function A.showTileTooltipFor(label)
+function rowSurface.drawnTile(label)
 	if window==nil or not window:IsShown()then
-		return"refused","closed"
+		return nil,"closed"
 	end
 	local tiles=window.summary and window.summary.tiles or{}
 	for i=1,#tiles do
 		local tile=tiles[i]
 		local text=tile.label and tile.label:GetText()or nil
 		if text==label and tile:IsVisible()then
-			if type(tile.tooltipLines)~="table"or type(tile.showTooltip)~="function"then
-				return"refused","no-hover"
-			end
-			if not tile.showTooltip(tile)then
-				return"refused","no-hover"
-			end
-			return"shown",#tile.tooltipLines
+			return tile
 		end
 	end
-	return"refused","not-drawn"
+	return nil,"not-drawn"
+end
+
+function A.showTileTooltipFor(label)
+	local tile,why=rowSurface.drawnTile(label)
+	if tile==nil then
+		return"refused",why
+	end
+	if type(tile.tooltipLines)~="table"or type(tile.showTooltip)~="function"then
+		return"refused","no-hover"
+	end
+	if not tile.showTooltip(tile)then
+		return"refused","no-hover"
+	end
+	return"shown",#tile.tooltipLines
+end
+
+function A.clickTile(label)
+	local tile,why=rowSurface.drawnTile(label)
+	if tile==nil then
+		return"refused",why
+	end
+	local press=tile:GetScript("OnMouseUp")
+	if tile.opens==nil or type(press)~="function"then
+		return"refused","no-door"
+	end
+	local opens=tile.opens
+	press(tile,"LeftButton")
+	return"clicked",opens
 end
 
 local ROW_TABLES={
@@ -2436,6 +2489,10 @@ local function initRow(row,data,at)
 			if self.isSeparator then
 				return
 			end
+			if self.openPlayer~=nil then
+				A.openPlayer(self.openPlayer,false,"killed")
+				return
+			end
 			if self.askRow~=nil then
 				A.pickAskRow(self.askRow)
 				return
@@ -2496,6 +2553,7 @@ local function initRow(row,data,at)
 	row.isSeparator=data.separator==true
 	row.specKey=data.specKey
 	row.askRow=data.askRow
+	row.openPlayer=data.openPlayer
 	row.matchStay=data.stay==true
 	row.staySource=data.staySource
 	row.sessionKey=data.session and data.sessionKey or nil
@@ -4117,6 +4175,10 @@ local function initLine(line,data)
 		line.label:SetWordWrap(true)
 
 		line:SetScript("OnClick",function(self)
+			if self.deathId~=nil then
+				pcall(A.openDeath,self.deathId)
+				return
+			end
 			if self.participantGuid then
 				local owner=self
 				for _=1,12 do
@@ -4569,8 +4631,10 @@ local function initLine(line,data)
 	end
 
 	line.participantGuid=data.guid
-	line:EnableMouse(data.guid~=nil)
-	if data.guid~=nil then
+	line.deathId=data.deathId
+	local live=data.guid~=nil or data.deathId~=nil
+	line:EnableMouse(live)
+	if live then
 		line.hover:Show()
 	else
 		line.hover:Hide()
@@ -5801,6 +5865,10 @@ function A.storedCharacter()
 end
 
 function A.setStoredCharacter(guid)
+	if filterBand.pickHeld then
+		traceView("character",function()return activeCharacter end)
+		return true
+	end
 	local db=A.db()
 	if not db then
 		return false
@@ -6095,7 +6163,7 @@ function A.tableViewShowing()
 		return"builds"
 	end
 	if activeFormat=="world"then
-		return"zones"
+		return type(A.worldViewShown)=="function"and A.worldViewShown()=="killed"and"killed"or"zones"
 	end
 	return nil
 end
@@ -6106,7 +6174,7 @@ function A.specsShowing()
 end
 
 local VIEW_HEADINGS={maps="MAPS",bests="BESTS",builds="BUILDS",zones="WHERE YOU FIGHT",
-	specs="SPECS",details="DETAILS"}
+	killed="MOST KILLED",specs="SPECS",details="DETAILS"}
 
 function A.statsShownView()
 	if activeBody~="stats"then
@@ -6538,6 +6606,12 @@ function A.clickScoreSort(key,index,drawnUp)
 end
 
 function A.setSummaryScope(scope)
+	if filterBand.pickHeld then
+		typedScope=(type(scope)=="string"and A.isScopeWord(scope))and scope or"season"
+		A.holdScope(true)
+		traceView("scope",A.summaryScope)
+		return true
+	end
 	typedScope=nil
 	local db=A.db()
 	if not db then
@@ -6569,6 +6643,57 @@ function A.summarySeason()
 	return newestSeason()
 end
 
+function A.pickWindowDropdown(which,choice)
+	local outcome,why=A.openWindowDropdown(which)
+	if outcome~="opened"then
+		return outcome,why
+	end
+	local button=A.windowDropdown(which)
+	local choices=button.choices or{}
+	local index=choice
+	if choice=="fewest"then
+		index=nil
+		local least=nil
+		for i=2,#choices do
+			local count=tonumber(tostring(choices[i].label or""):match("(%d+)$"))
+			if count~=nil and count>0 and(least==nil or count<least)then
+				index,least=i,count
+			end
+		end
+	end
+	if type(index)~="number"or choices[index]==nil then
+		button.closeDropdown()
+		return"refused","no-choice"
+	end
+	local wheel=button.panel:GetScript("OnMouseWheel")
+	if type(wheel)=="function"then
+		wheel(button.panel,(button.offset or 0)-(index-1))
+	end
+	local row=button.rows[index-(button.offset or 0)]
+	local click=row and row.dropdownFilled and row:GetScript("OnClick")or nil
+	if type(click)~="function"then
+		button.closeDropdown()
+		return"refused","no-choice"
+	end
+	if which=="character"or which=="scope"then
+		filterBand.pickHeld=true
+	end
+	click(row,"LeftButton")
+	return"picked",tostring(choices[index].label or"")
+end
+
+function A.endDropdownHold()
+	local held=filterBand.pickHeld==true
+	filterBand.pickHeld=nil
+	if held then
+		typedScope=nil
+		A.resetActiveCharacter()
+		A.holdScope(false)
+		A.refreshWindow()
+	end
+	return held
+end
+
 local function characterPicked(guid)
 	if activeCharacter==guid then
 		return false
@@ -6598,9 +6723,12 @@ function A.characterChoices()
 	end
 
 	local out={{value=nil,label=("All Characters  %d"):format(total)}}
+	local current=A.windowCharacter()
 	for i=1,#list do
 		local held=list[i]
-		out[#out+1]={value=held.guid,label=("%s  %d"):format(held.label,held.total)}
+		if held.total>0 or held.guid==current then
+			out[#out+1]={value=held.guid,label=("%s  %d"):format(held.label,held.total)}
+		end
 	end
 	return out
 end
@@ -9438,7 +9566,12 @@ function A.followWords()
 	return#parts>0 and table.concat(parts,", ")or nil
 end
 
+filterBand.triedOff=false
+
 function A.rememberFilters()
+	if filterBand.triedOff then
+		return false
+	end
 	local ui=filterBand.storedUi()
 	return not(ui~=nil and ui.rememberFilters==false)
 end
@@ -9475,6 +9608,7 @@ function A.setRememberFilters(on)
 	if type(db.ui)~="table"then
 		db.ui={}
 	end
+	filterBand.triedOff=false
 	if on then
 		db.ui.rememberFilters=nil
 		filterBand.store("search",searchText)
@@ -9488,6 +9622,11 @@ function A.setRememberFilters(on)
 		end
 		db.ui.matchFiltersAt=nil
 	end
+	filterBand.switchMoved()
+	return true
+end
+
+function filterBand.switchMoved()
 	local repainted,repaintError=pcall(paintSearchedList,true)
 	if not repainted then
 		A.noteError(repaintError,"filters-setting")
@@ -9495,13 +9634,21 @@ function A.setRememberFilters(on)
 	if type(A.notifyFiltersSetting)=="function"then
 		A.notifyFiltersSetting()
 	end
-	return true
+end
+
+function A.tryRememberFiltersOff(off)
+	local moved=filterBand.triedOff~=(off==true)
+	filterBand.triedOff=off==true
+	if moved then
+		filterBand.switchMoved()
+	end
+	return moved
 end
 
 function filterBand.keptSince()
 	local ui=filterBand.storedUi()
 	local at=ui~=nil and ui.matchFiltersAt or nil
-	if type(at)~="number"or at>=filterBand.loadedAt or not filterBand.narrowing()
+	if type(at)~="number"or at>=filterBand.loadedAt or not A.rememberFilters()or not filterBand.narrowing()
 		or not filterBand.anyStored(ui)then
 		return nil
 	end
@@ -9774,7 +9921,7 @@ function A.matchSearch()
 	return searchText
 end
 
-local function detailRows(record,isLeft,available)
+local function detailRows(record,isLeft,available,deathLines)
 	if record and isLeft then
 		local ok,lines=pcall(A.incompleteDetailLines,record)
 		if not ok or type(lines)~="table"then
@@ -9850,7 +9997,7 @@ local function detailRows(record,isLeft,available)
 			rows[i]={head=h,text=lines[i],height=A.buildCardHeight()}
 		elseif h and h.kind=="yourLine"then
 			h.available=body
-			rows[i]={head=h,text=lines[i],height=A.yourLineHeight()}
+			rows[i]={head=h,text=lines[i],height=A.yourLineHeight(h)}
 		elseif h and(h.kind=="ladder"or h.kind=="cards"or h.kind=="tally")then
 			h.available=body
 			local height=A.roundCardsHeight(h.cards)
@@ -9869,6 +10016,10 @@ local function detailRows(record,isLeft,available)
 				guid=guids and guids[i]or nil}
 		end
 	end
+	for i=1,type(deathLines)=="table"and#deathLines or 0 do
+		local line=deathLines[i]
+		rows[#rows+1]={text=line.text,height=lineHeight(line.text),deathId=line.id}
+	end
 	return rows
 end
 
@@ -9881,6 +10032,15 @@ function A.askCardEnter(self)
 	A.trace("stats-hover",{card=self.askKey,floor=self.tipFloor,lines=#lines,
 		drew=drew and"drew"or"refused"},"ui")
 	return drew
+end
+
+local mapsDrawn=nil
+
+function A.mapsColumnsDrawn()
+	if mapsDrawn==nil then
+		return nil,nil
+	end
+	return mapsDrawn.averages,mapsDrawn.averagesDropped
 end
 
 local function paintAsk()
@@ -10188,15 +10348,16 @@ local function paintAsk()
 	if held==nil then
 		held=answers[1]
 	end
-	if tableMode=="bests"then
+	local function cellMeasure(text)
 		if window.bestsMeasure==nil then
 			window.bestsMeasure=window:CreateFontString(nil,"ARTWORK","GameFontHighlightSmall")
 			window.bestsMeasure:Hide()
 		end
 		A.style(window.bestsMeasure,"bodyText","text")
-		held=A.bestsAnswer(activeFormat,season,character,bound,function(text)
-			return A.textRoom(window.bestsMeasure,text)
-		end)
+		return A.textRoom(window.bestsMeasure,text)
+	end
+	if tableMode=="bests"then
+		held=A.bestsAnswer(activeFormat,season,character,bound,cellMeasure)
 		local cellOpens=0
 		for _,row in ipairs(held.rows)do
 			for _,best in ipairs(held.bestKeys or{})do
@@ -10239,8 +10400,20 @@ local function paintAsk()
 			unplaced=type(held.unplaced)=="number"and held.unplaced or nil,
 			n=type(held.read)=="number"and held.read or nil,reason=held.reason},"ui")
 	end
+	if tableMode=="killed"then
+		local killWindow=type(A.killWindowShown)=="function"and A.killWindowShown()or"all"
+		held=A.killedAnswer(killWindow,season,character,bound)
+		A.trace("stats-killed",{statsView="killed",format=activeFormat,window=killWindow,
+			rows=#held.rows,n=type(held.read)=="number"and held.read or nil,
+			kills=type(held.kills)=="number"and held.kills or nil,
+			unnamed=type(held.unnamed)=="number"and held.unnamed or nil,
+			untimed=type(held.untimed)=="number"and held.untimed or nil,
+			undated=type(held.undated)=="number"and held.undated or nil,reason=held.reason},"ui")
+	end
 	if tableMode=="maps"then
-		held=A.mapsAnswer(activeFormat,season,character,bound)
+		held=A.mapsAnswer(activeFormat,season,character,bound,cellMeasure)
+		mapsDrawn={averages=table.concat(held.averages,","),
+			averagesDropped=table.concat(held.averagesDropped,",")}
 		local rateCell,rated=A.askFillers().rate,0
 		for i=1,#held.rows do
 			if rateCell(held.rows[i])~="-"then
@@ -10250,7 +10423,9 @@ local function paintAsk()
 		A.trace("stats-maps",{statsView="maps",format=activeFormat,rows=#held.rows,
 			ranked=type(held.ranked)=="number"and held.ranked or nil,
 			under=type(held.underCount)=="number"and held.underCount or nil,floor=held.floor,
-			ratedRows=rated,reason=held.reason},"ui")
+			ratedRows=rated,
+			averages=mapsDrawn.averages,averagesDropped=mapsDrawn.averagesDropped,
+			reason=held.reason},"ui")
 	end
 	if held==nil then
 		return nil,nil
@@ -10287,7 +10462,15 @@ local function paintAsk()
 		for i=1,#milestoneRows do
 			elements[#elements+1]=milestoneRows[i]
 		end
-		A.trace("stats-milestones",{statsView="bests",format=activeFormat,milestones=listed},"ui")
+		local medalStarted=A.switchClock()
+		local medalRows,tally=A.medalElements(character,activeFormat,
+			A.askPaneWidth()-A.metric("rowNamePad")*2-A.metric("rowLabelPad"),A.askTableRow(held.key))
+		A.switchPhase("medalTally",medalStarted)
+		for i=1,#medalRows do
+			elements[#elements+1]=medalRows[i]
+		end
+		A.trace("stats-milestones",{statsView="bests",format=activeFormat,milestones=listed,
+			medalBattlegrounds=#medalRows>0 and tally.battlegrounds or nil},"ui")
 	end
 
 	local noteLift=A.fontSize("note")
@@ -11159,7 +11342,12 @@ local function paintMatchWindow(frame)
 
 	pcall(applyMeasureWidth,frame)
 
-	local rows=detailRows(record,isLeft,body)
+	local deathLines={}
+	if record and not isLeft then
+		local asked,lines=pcall(A.deathSection,record)
+		deathLines=(asked and type(lines)=="table")and lines or{}
+	end
+	local rows=detailRows(record,isLeft,body,deathLines)
 	local function fit()
 		local height,capped=A.matchWindowFit(rows,frame.ceiling)
 		pcall(frame.SetHeight,frame,height)
@@ -11174,7 +11362,7 @@ local function paintMatchWindow(frame)
 
 	pcall(function()
 		if applyMeasureWidth(frame)then
-			rows=detailRows(record,isLeft,body)
+			rows=detailRows(record,isLeft,body,deathLines)
 			fit()
 			A.setRows(frame.detail,rows)
 		end
@@ -11285,6 +11473,7 @@ local function flushCost()
 			tallyCached=entry.tallyCached,pairTally=entry.pairTally,partnerTally=entry.partnerTally,
 			neighbours=entry.neighbours,stripCells=entry.stripCells,followSet=entry.followSet,
 			detailFigures=entry.detailFigures,seasonPace=entry.seasonPace,seasonFigures=entry.seasonFigures,
+			medalTally=entry.medalTally,
 		},"ui")
 	end
 end
@@ -11801,14 +11990,14 @@ function A.clickParticipant(guid,owner,mods,source)
 	return outcome or"refused"
 end
 
-function A.hoverMatchRound(round)
-	if round==nil then
-		A.hideTooltip()
-		return"hidden"
-	end
+function rowSurface.newestMatchBox()
 	local open=A.matchWindowsOpen()
 	local newest=open[#open]
-	local box=newest and newest.frame and newest.frame.detail and newest.frame.detail.box or nil
+	return newest and newest.frame and newest.frame.detail and newest.frame.detail.box or nil
+end
+
+function rowSurface.roundTarget(round)
+	local box=rowSurface.newestMatchBox()
 	if not box then
 		return nil,"no-window"
 	end
@@ -11833,12 +12022,252 @@ function A.hoverMatchRound(round)
 	if target==nil then
 		return nil,"not-drawn"
 	end
-	local enter=target:GetScript("OnEnter")
+	return target,kind
+end
+
+function A.hoverMatchRound(round)
+	if round==nil then
+		A.hideTooltip()
+		return"hidden"
+	end
+	local target,kind=rowSurface.roundTarget(round)
+	local enter=target and target:GetScript("OnEnter")or nil
 	if type(enter)~="function"then
-		return nil,"not-drawn"
+		return nil,target==nil and kind or"not-drawn"
 	end
 	enter(target)
 	return"shown",kind
+end
+
+function A.clickMatchRound(round,mouse)
+	local target,kind=rowSurface.roundTarget(round)
+	if target==nil then
+		return nil,kind
+	end
+	local click=target:GetScript("OnClick")
+	if kind~="button"or type(click)~="function"then
+		return nil,"captured"
+	end
+	local state=target.state
+	click(target,mouse=="RightButton"and"RightButton"or"LeftButton")
+	return"clicked",state
+end
+
+function rowSurface.drawnElements(box)
+	local out={}
+	if type(box)~="table"or type(box.ForEachFrame)~="function"then
+		return out
+	end
+	pcall(box.ForEachFrame,box,function(element)
+		local okShown,shown=pcall(element.IsShown,element)
+		if okShown and shown then
+			local okIndex,index=pcall(element.GetElementDataIndex,element)
+			out[#out+1]={frame=element,index=(okIndex and type(index)=="number")and index or#out+1}
+		end
+	end)
+	table.sort(out,function(a,b)
+		return a.index<b.index
+	end)
+	return out
+end
+
+function rowSurface.hoverOver(frame)
+	if not frame:IsMouseEnabled()then
+		return"no-hover"
+	end
+	local enter=frame:GetScript("OnEnter")
+	if type(enter)=="function"then
+		enter(frame)
+	end
+	local owned=GameTooltip~=nil and GameTooltip:IsShown()and GameTooltip:GetOwner()==frame
+	return owned and"shown"or"no-hover"
+end
+
+rowSurface.ROSTER_CELLS={rosterDisp="disp",rosterKb="kb",rosterHonor="honor",rosterHeal="heal",
+	rosterDamage="damage"}
+
+function A.hoverMatchCell(row,heading)
+	local box=rowSurface.newestMatchBox()
+	if not box then
+		return nil,"no-window"
+	end
+	local wanted=tostring(heading or""):upper()
+	local elements=rowSurface.drawnElements(box)
+	local lobbyAt,rosterCell=nil,nil
+	local rows={}
+	for i=1,#elements do
+		local element=elements[i].frame
+		for at,name in ipairs(element.lobbyHeadNames or{})do
+			if lobbyAt==nil and name:IsShown()and tostring(name:GetText()or""):upper()==wanted then
+				lobbyAt=at
+			end
+		end
+		for label,cell in pairs(rowSurface.ROSTER_CELLS)do
+			local held=element[label]
+			if rosterCell==nil and held~=nil and held:IsShown()
+				and tostring(held:GetText()or""):upper()==wanted then
+				rosterCell=cell
+			end
+		end
+		if element.participantGuid~=nil then
+			rows[#rows+1]=element
+		end
+	end
+	if lobbyAt==nil and rosterCell==nil then
+		return nil,"no-column"
+	end
+	local line=rows[row]
+	if line==nil then
+		return nil,"no-row"
+	end
+	local cell=(lobbyAt~=nil and line.lobbyCells and line.lobbyCells[lobbyAt])or line[rosterCell]
+	local text=(cell~=nil and cell:IsShown())and tostring(cell:GetText()or"")or""
+	return rowSurface.hoverOver(line),text
+end
+
+function A.hoverLobbyHeading(heading)
+	local box=rowSurface.newestMatchBox()
+	if not box then
+		return nil,"no-window"
+	end
+	local wanted=tostring(heading or""):upper()
+	local elements=rowSurface.drawnElements(box)
+	for i=1,#elements do
+		local element=elements[i].frame
+		for _,names in ipairs({element.lobbyGroupNames or{},element.lobbyHeadNames or{}})do
+			for at,name in ipairs(names)do
+				if name:IsShown()and tostring(name:GetText()or""):upper()==wanted then
+					local sort=names==element.lobbyHeadNames and element.lobbySorts
+						and element.lobbySorts[at]or nil
+					return rowSurface.hoverOver((sort~=nil and sort:IsShown())and sort or element)
+				end
+			end
+		end
+	end
+	return nil,"no-heading"
+end
+
+function rowSurface.wheelTarget(which)
+	if which=="match"then
+		local box=rowSurface.newestMatchBox()
+		return box,box==nil and"no-window"or nil
+	end
+	local body=A.windowBodyShown()
+	if body==nil then
+		return nil,"closed"
+	end
+	if which=="list"then
+		if body~="history"then
+			return nil,"body"
+		end
+		return window.list and window.list.box or nil,"not-drawn"
+	end
+	if body~="stats"then
+		return nil,"body"
+	end
+	for _,held in ipairs({window.comps,window.askPane})do
+		if held and held.box and held.box:IsVisible()then
+			return held.box
+		end
+	end
+	return nil,"not-drawn"
+end
+
+function A.wheelWindowBox(which,notches)
+	local box,why=rowSurface.wheelTarget(which)
+	local read=box and rawget(box,"GetDerivedScrollOffset")or nil
+	if box==nil or type(read)~="function"then
+		return"refused",why or"not-drawn"
+	end
+	local wheel=box:GetScript("OnMouseWheel")
+	if type(wheel)~="function"then
+		wheel=rawget(box,"OnMouseWheel")
+	end
+	if type(wheel)~="function"then
+		return"refused","not-drawn"
+	end
+	local function offset()
+		local ok,at=pcall(read,box)
+		return(ok and type(at)=="number")and at or nil
+	end
+	if notches=="bottom"then
+		local turned=0
+		repeat
+			local before=offset()
+			wheel(box,-1)
+			turned=turned+1
+		until offset()==before or turned>=500
+		return"scrolled",turned
+	end
+	local step=notches<0 and 1 or-1
+	for _=1,math.abs(notches)do
+		wheel(box,step)
+	end
+	return"scrolled",math.abs(notches)
+end
+
+function A.clickCompDivider()
+	local body=A.windowBodyShown()
+	if body~="stats"then
+		return"refused",body==nil and"closed"or"body"
+	end
+	local held=window.comps and window.comps.box or nil
+	local elements=(held and held:IsVisible())and rowSurface.drawnElements(held)or{}
+	for i=1,#elements do
+		local element=elements[i].frame
+		local okData,data=pcall(element.GetElementData,element)
+		local click=element:GetScript("OnClick")
+		if okData and type(data)=="table"and data.divider and type(click)=="function"then
+			click(element,"LeftButton")
+			return"clicked"
+		end
+	end
+	return"refused","not-drawn"
+end
+
+function rowSurface.drawnAskCard(key)
+	if A.windowBodyShown()==nil then
+		return nil,"closed"
+	end
+	local cards=window.askCards or{}
+	for i=1,#cards do
+		local card=cards[i]
+		local dashed=type(card.tipLines)=="table"and#card.tipLines>0
+		if card:IsVisible()and(card.askKey==key or(key=="dashed"and dashed))then
+			return card
+		end
+	end
+	return nil,"not-drawn"
+end
+
+function A.touchAskCard(key,click)
+	local card,why=rowSurface.drawnAskCard(key)
+	if card==nil then
+		return"refused",why
+	end
+	if click then
+		card:GetScript("OnClick")(card,"LeftButton")
+		return"clicked",card.askKey
+	end
+	return rowSurface.hoverOver(card),card.askKey
+end
+
+function A.windowEntryBox(which)
+	if which=="search"then
+		return window and window.searchBox or nil
+	elseif which=="note"then
+		local open=A.matchWindowsOpen()
+		local newest=open[#open]
+		return newest and newest.frame and newest.frame.editNote or nil
+	elseif which=="player"or which=="tag"then
+		local open=type(A.playerWindowsOpen)=="function"and A.playerWindowsOpen()or{}
+		local newest=open[#open]and open[#open].frame or nil
+		local row=newest and(which=="player"and newest.noteRow or newest.tagRow)or nil
+		return row and row.box or nil
+	elseif which=="transfer"then
+		return type(A.transferBox)=="function"and A.transferBox()or nil
+	end
+	return nil
 end
 
 function A.matchWindowsOpen()
@@ -12347,6 +12776,9 @@ local function applyWindowState(want)
 		end
 		if type(A.setTableView)=="function"then
 			A.setTableView(want.view)
+		end
+		if type(A.setWorldView)=="function"then
+			A.setWorldView(want.view)
 		end
 	end
 	if want.scope~=nil and A.isScopeWord(want.scope)then

@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.68
+-- WowPvpHistory 0.75.99
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -670,6 +670,28 @@ local function buttonOrNil()
 	button=made
 	place()
 	return button
+end
+
+function A.hoverMinimapButton(off)
+	local made=buttonOrNil()
+	if made==nil or not made:IsVisible()then
+		return"refused","not-drawn"
+	end
+	if off then
+		made:GetScript("OnLeave")(made)
+		return"hidden"
+	end
+	made:GetScript("OnEnter")(made)
+	return"shown"
+end
+
+function A.clickMinimapButton(right)
+	local made=buttonOrNil()
+	if made==nil or not made:IsVisible()then
+		return"refused","not-drawn"
+	end
+	made:GetScript("OnClick")(made,right and"RightButton"or"LeftButton")
+	return"clicked"
 end
 
 local function notifySetting()
