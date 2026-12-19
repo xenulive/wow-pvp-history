@@ -169,4 +169,4 @@ The bundled Barlow Semi Condensed and IBM Plex Mono fonts are under the
 World of Warcraft is a trademark of Blizzard Entertainment, Inc. This addon is not affiliated with or
 endorsed by Blizzard.
 
-<!-- reviewed at 0.75.99 -->
+<!-- reviewed at 0.75.101 -->

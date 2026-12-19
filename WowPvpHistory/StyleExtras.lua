@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.99
+-- WowPvpHistory 0.75.101
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -914,7 +914,8 @@ function A.askPaneRoom(parts)
 	if type(parts.host)~="number"then
 		return nil
 	end
-	local room=parts.host-2-positiveOrNought(parts.heading)-4-positiveOrNought(parts.head)
+	local room=parts.host-2-positiveOrNought(parts.heading)
+		-(parts.noteOver and METRICS.paneGap or 4)-positiveOrNought(parts.head)
 		-METRICS.paneGap-positiveOrNought(parts.note)-positiveOrNought(parts.band)
 	if room<0 then
 		room=0

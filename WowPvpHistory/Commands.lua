@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.99
+-- WowPvpHistory 0.75.101
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -4037,17 +4037,10 @@ end
 
 local function reportOptions(word,target,tail)
 	if word=="client"then
-		local opened,why=A.openOptions("command")
-		if opened then
-			return
-		end
-		if why=="combat"then
-			A.say("the client's settings panel cannot be opened in combat. /pvph options opens this "
-				.."addon's own settings, which carry the same switches")
-			return
-		end
-		A.say("the client's settings panel could not be opened. /pvph options opens this addon's "
-			.."own settings")
+		local where=A.optionsDirections and A.optionsDirections()
+		A.say((where and("the game's Options holds the same switches: "..where)
+			or"the game's Options holds no page for this addon on this client")
+			..". /pvph options opens this addon's own settings")
 		return
 	end
 
@@ -4131,33 +4124,20 @@ local function reportOptions(word,target,tail)
 			if not A.withTypedSwitch(function()
 				return A.showOptionsSection(word,target)
 			end)then
-				A.say("the settings could not be opened. /pvph options client opens the "
-					.."game's own panel")
+				A.say(A.settingsRefused())
 			end
 			return
 		end
-		A.say(("unknown options command %q. client opens the game's own panel, find, slot, close, "
+		A.say(("unknown options command %q. client says where the game's Options holds them, find, slot, close, "
 			.."click, switch, hover and scroll work on the open settings, and a page opens the settings on it: %s")
 			:format(word,table.concat(sections,", ")))
 		return
 	end
 
-	local where,why=A.withTypedSwitch(A.toggleSettings)
-	if where=="window"or where=="closed"then
+	if A.withTypedSwitch(A.toggleSettings)then
 		return
 	end
-	if where=="client"then
-		A.say("the settings could not be built, so the client's own panel is shown instead")
-		return
-	end
-	if why=="combat"then
-		A.say("the settings could not be opened: they would not build and the client's "
-			.."settings panel cannot be opened in combat. /pvph alert and /pvph minimap set the "
-			.."same switches, and /pvph size reads the storage")
-		return
-	end
-	A.say("the settings could not be opened. /pvph alert and /pvph minimap set the same "
-		.."switches, and /pvph size reads the storage")
+	A.say(A.settingsRefused()..", and /pvph size reads the storage")
 end
 
 local function minimapPlace(state)
@@ -5552,7 +5532,7 @@ local USAGE={
 	"                     beats where worth comp (comps specs maps bests builds zones killed ask), season season<n> alltime",
 	"                     180d 90d 30d 7d 3d 1d, in any order",
 	"/pvph status         what is held: version, counts, the last match, the drops",
-	"/pvph options        the settings, and closes them from there. client opens the game's own panel",
+	"/pvph options        the settings, and closes them from there. client says where the game's Options holds them",
 	"/pvph options <page> the settings on one page: general, appearance, alerts,",
 	"                     aftermatch, notes, skill, recording, data or diagnostic. The older words all,",
 	"                     window, minimap, history and storage still open the page that holds",

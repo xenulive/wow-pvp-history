@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.99
+-- WowPvpHistory 0.75.101
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -5582,6 +5582,10 @@ local function lobbyHealers(record)
 	return seen>0 and healers or nil
 end
 
+function A.plainText(text)
+	return(tostring(text):gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""))
+end
+
 local function tallyText(won,lost,floor)
 	if won+lost<(floor or 1)then
 		return DETAIL_DASH
@@ -6113,9 +6117,6 @@ function A.seasonCardText(card)
 	if type(card)~="table"then
 		return{}
 	end
-	local function plain(text)
-		return(tostring(text):gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""))
-	end
 	local lines={("%s, %s"):format(card.title,card.label)}
 	local about={}
 	about[#about+1]=card.character
@@ -6126,7 +6127,7 @@ function A.seasonCardText(card)
 	end
 	for _,held in ipairs(card.cells)do
 		local key=held.key:sub(1,1)..held.key:sub(2):lower()
-		lines[#lines+1]=("%s: %s"):format(key,plain(held.text))
+		lines[#lines+1]=("%s: %s"):format(key,A.plainText(held.text))
 	end
 	local weeks={}
 	for _,step in ipairs(card.path or{})do

@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.99
+-- WowPvpHistory 0.75.101
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -5789,6 +5789,29 @@ function A.setRows(scroller,rows)
 	return ok
 end
 
+function A.settleRows(scroller)
+	local held=scroller and scroller.rows
+	if not(held and#held>0 and type(C_Timer)=="table"and type(C_Timer.After)=="function")then
+		return false
+	end
+	C_Timer.After(0,function()
+		if scroller.rows~=held then
+			return
+		end
+		local made=0
+		local okUp,up=pcall(scroller.box.IsVisible,scroller.box)
+		local walked=pcall(scroller.box.ForEachFrame,scroller.box,function()
+			made=made+1
+		end)
+		if okUp and up and walked and made==0 then
+			local state=A.setRows(scroller,held)and"handed-again"or"refused"
+			A.trace("rows-settled",{source=scroller.subject or scroller.name,rows=#held,state=state},
+				"ui")
+		end
+	end)
+	return true
+end
+
 function A.keepRowInView(scroller,index)
 	local box=scroller and scroller.box
 	if not(box and type(index)=="number"and type(box.ScrollToElementDataIndex)=="function")then
@@ -10504,11 +10527,6 @@ local function paintAsk()
 		if answered then
 			window.askPane.box:SetPoint("TOPLEFT",window.askPaneHeading,"BOTTOMLEFT",0,-4)
 			window.askPane.box:SetPoint("TOPRIGHT",window.askPaneHeading,"BOTTOMRIGHT",0,-4)
-		else
-			window.askPane.box:SetPoint("TOPLEFT",window.askNote,"BOTTOMLEFT",0,
-				-A.metric("paneGap"))
-			window.askPane.box:SetPoint("TOPRIGHT",window.askNote,"BOTTOMRIGHT",0,
-				-A.metric("paneGap"))
 		end
 	end
 	local noteText=A.askNoteText(held)
@@ -10528,7 +10546,7 @@ local function paintAsk()
 	local bandHeadRow=metLook and 1 or A.metric("rowHeadRow")
 	window.askBandHead:SetHeight(bandHeadRow)
 	local bandTop=A.metric("rowHeight")+bandHeadRow
-	if noteRoom>0 then
+	if noteRoom>0 and answered then
 		noteRoom=noteRoom+noteLift
 	end
 	local tableRow=A.askTableRow(held.key)
@@ -10641,6 +10659,7 @@ local function paintAsk()
 		head=headRoom,
 		note=noteRoom,
 		band=bandBlock+floorBlock,
+		noteOver=not answered,
 	})
 	local over=0
 	if type(room)=="number"then
@@ -10666,6 +10685,10 @@ local function paintAsk()
 		window.askFloorLine:SetPoint("TOPLEFT",window.askNote,"BOTTOMLEFT",-A.metric("rowLabelPad"),
 			-A.metric("paneGap"))
 		window.askFloorLine:SetPoint("TOPRIGHT",window.askNote,"BOTTOMRIGHT",0,-A.metric("paneGap"))
+		local above=floorText~=nil and window.askFloorLine or window.askNote
+		window.askPane.box:SetPoint("TOPLEFT",above,"BOTTOMLEFT",
+			above==window.askFloorLine and A.metric("rowLabelPad")or 0,-A.metric("paneGap"))
+		window.askPane.box:SetPoint("TOPRIGHT",above,"BOTTOMRIGHT",0,-A.metric("paneGap"))
 		window.askPane.box:SetPoint("BOTTOMLEFT",window.askPaneHost,"BOTTOMLEFT",0,over)
 		window.askPane.box:SetPoint("BOTTOMRIGHT",window.askPaneHost,"BOTTOMRIGHT",0,over)
 	end
@@ -10916,10 +10939,6 @@ local function paintViewChoice(_,_,_,columns,rowCount)
 			end
 		end
 	end
-	A.setRows(window.comps,elements)
-	if openAt~=nil then
-		A.keepRowInView(window.comps,openAt)
-	end
 
 	A.style(window.compHeading,"section","dim")
 	window.compHeading:Show()
@@ -10994,6 +11013,12 @@ local function paintViewChoice(_,_,_,columns,rowCount)
 
 	local bandDraws=rowsHeight>0
 	window.compTableBand:SetShown(bandDraws)
+
+	A.setRows(window.comps,elements)
+	A.settleRows(window.comps)
+	if openAt~=nil then
+		A.keepRowInView(window.comps,openAt)
+	end
 
 	window.compFloorLine:ClearAllPoints()
 	if bandDraws then
@@ -12378,6 +12403,20 @@ local function paintPage()
 	return true
 end
 
+function darkList.choicesMark()
+	local mark=A.storeMark()
+	local unfinished=mark.db and mark.db.incomplete
+	mark.incomplete=unfinished
+	mark.left=type(unfinished)=="table"and#unfinished or 0
+	mark.character=A.windowCharacter()
+	return mark
+end
+
+function darkList.choicesMarkSame(a,b)
+	return A.storeMarkSame(a,b)and a.incomplete==b.incomplete and a.left==b.left
+		and a.character==b.character
+end
+
 local function refreshWindowPinned()
 	if not window then
 		return false
@@ -12385,12 +12424,14 @@ local function refreshWindowPinned()
 	A.containedPaint("window/measures",darkList.styleMeasures,window)
 
 	local onPage=activeBody=="settings"or activeBody=="about"
-	if window.character and not(onPage and A.repaintMode()=="lean"and window.characterFilled)then
+	local choicesMark=window.character and darkList.choicesMark()or nil
+	if window.character and not(onPage and A.repaintMode()=="lean"
+		and darkList.choicesMarkSame(window.characterMark,choicesMark))then
 		local started=A.switchClock()
 		local filled=A.containedPaint("window/choices",function()
 			A.setDropdownChoices(window.character,A.characterChoices(),A.windowCharacter())
 		end)
-		window.characterFilled=window.characterFilled or filled
+		window.characterMark=filled and choicesMark or nil
 		A.switchPhase("choices",started)
 	end
 

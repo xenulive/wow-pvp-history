@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.99
+-- WowPvpHistory 0.75.101
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -5513,7 +5513,7 @@ local function regionFaultsPinned()
 			local room=A.windowWidth()-A.metric("margin")*2
 				-A.readingKeyColumn(keys)-A.metric("readingKeyGap")
 			for l=1,#lines do
-				local wide,roomAt=A.unitFigure(A.labelRoom(lines[l].text)),A.unitFigure(room)
+				local wide,roomAt=A.unitFigure(A.labelRoom(A.plainText(lines[l].text))),A.unitFigure(room)
 				if wide~=nil and roomAt~=nil and wide>roomAt then
 					fault("string-cut",name.." "..lines[l].key,
 						("%s units of text in %s of room"):format(tostring(wide),tostring(roomAt)))

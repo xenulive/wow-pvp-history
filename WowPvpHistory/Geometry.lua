@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.99
+-- WowPvpHistory 0.75.101
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -1844,9 +1844,9 @@ function A.openHalf(kind)
 		return A.showNotes and A.showNotes()or false
 	end
 	if kind=="settings"then
-		local where,why=A.openSettings()
+		local where=A.openSettings()
 		if not where and type(A.settingsRefused)=="function"then
-			A.say(A.settingsRefused(why))
+			A.say(A.settingsRefused())
 		end
 		return where~=nil
 	end

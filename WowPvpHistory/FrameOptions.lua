@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.99
+-- WowPvpHistory 0.75.101
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -709,8 +709,7 @@ local function buildToggle(parent)
 	return toggle
 end
 
-local function buildCard(frame,pane,title,opts)
-	opts=opts or{}
+local function buildCard(frame,pane,title)
 	local card=CreateFrame("Frame",nil,pane)
 	card.pane=pane
 	card.ground=card:CreateTexture(nil,"BACKGROUND")
@@ -728,31 +727,6 @@ local function buildCard(frame,pane,title,opts)
 	card.headRule:SetPoint("TOPLEFT",card,"TOPLEFT",0,-A.metric("cardHead"))
 	card.headRule:SetPoint("TOPRIGHT",card,"TOPRIGHT",0,-A.metric("cardHead"))
 	card.headRule:SetHeight(1)
-
-	if opts.link then
-		local link=CreateFrame("Button",nil,card)
-		link:SetHeight(A.metric("cardHead"))
-		link:SetPoint("RIGHT",card,"TOPRIGHT",-A.metric("setCardPad"),-A.metric("cardHead")/2)
-		link.label=link:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-		link.label:SetPoint("RIGHT",link,"RIGHT",0,0)
-		link.label:SetJustifyH("RIGHT")
-		link.label:SetWordWrap(false)
-		local linkText=opts.link.text
-		link.label:SetText(linkText)
-		link.linkText=linkText
-		link:SetScript("OnClick",opts.link.onClick)
-		link:SetScript("OnEnter",function(self)
-			self.over=true
-			A.style(self.label,"cardLabel","text")
-		end)
-		link:SetScript("OnLeave",function(self)
-			self.over=false
-			A.style(self.label,"cardLabel","dim")
-		end)
-		A.style(link.label,"cardLabel","dim")
-		link:SetWidth(A.textRoom(link.label,linkText))
-		card.link=link
-	end
 
 	card.rows={}
 	frame.cards[#frame.cards+1]=card
@@ -1798,7 +1772,7 @@ local PAGE_CARDS={
 		{title="RESULTS ON SCREEN",rows={"overlayShown","overlayTwo","overlayCount","overlayOpacity",
 			"overlayCombat"}},
 		{title="MINIMAP AND LOGIN",rows={"minimap","minimapPosition","loginLine","chatWindow"}},
-		{title="WINDOWS",rows={"rememberTab","rememberFilters","closeWithMain","geometryReset","announcementReset"},link="clientPanel"},
+		{title="WINDOWS",rows={"rememberTab","rememberFilters","closeWithMain","geometryReset","announcementReset"}},
 	},
 	appearance={
 		{title="APPEARANCE",rows={"theme","resultPair","windowScale","largeText","denseRows","mmrLine",
@@ -1835,20 +1809,6 @@ local PAGE_CARDS={
 		{title="GROUP FINDER",rows={"finder","finderDock"}},
 	},
 }
-
-local function openClientPanel()
-	local opened,why=A.openOptions("card")
-	if opened then
-		return
-	end
-	if why=="combat"then
-		outcome({"the client's settings panel cannot be opened in combat. The same switches "
-			.."are on the pages at the left"},"fault")
-		return
-	end
-	outcome({"the settings panel could not be opened. The same switches are on the "
-		.."pages at the left"},"fault")
-end
 
 local function buildGatePreview(frame,card)
 	local host=CreateFrame("Frame",nil,card)
@@ -1892,11 +1852,7 @@ local function buildPage(frame,pane,page)
 	pane.cards={}
 	for c=1,#cards do
 		local spec=cards[c]
-		local opts={}
-		if spec.link=="clientPanel"then
-			opts.link={text="Game settings panel",onClick=openClientPanel}
-		end
-		local card=buildCard(frame,pane,spec.title,opts)
+		local card=buildCard(frame,pane,spec.title)
 		for r=1,#spec.rows do
 			local name=spec.rows[r]
 			local index=SWITCH_INDEX[name]
@@ -2743,9 +2699,6 @@ local function paintCard(card)
 	end
 	card.headRule:SetColorTexture(A.color("insetEdge"))
 	A.style(card.heading,HEADING_ROLE,"cardTitle")
-	if card.link then
-		A.style(card.link.label,"cardLabel",card.link.over and"text"or"dim")
-	end
 	for i=1,#card.rows do
 		local row=card.rows[i]
 		row.rule:SetColorTexture(A.color("divider"))
@@ -3216,28 +3169,18 @@ function A.showOptionsWindow(word)
 	return shown
 end
 
-function A.settingsRefused(why)
-	if why=="combat"then
-		return"the settings could not be opened: the settings would not build and the client's "
-			.."settings panel cannot be opened in combat. /pvph alert and /pvph minimap set the same "
-			.."switches"
-	end
-	return"the settings could not be opened. /pvph alert and /pvph minimap set the same switches"
+function A.settingsRefused()
+	local where=A.optionsDirections and A.optionsDirections()
+	return"the settings could not be opened. "..(where and("The game's Options holds the same switches: "
+		..where..". ")or"").."/pvph alert and /pvph minimap set the same switches"
 end
 
 function A.openSettings()
 	if A.showOptionsWindow()then
 		return"window"
 	end
-	if A.openOptions then
-		local opened,why=A.openOptions("fallback")
-		A.trace("fallback",{source="settings",state=opened and"client"or"refused",
-			reason=why},"ui")
-		if opened then
-			return"client"
-		end
-		return nil,why
-	end
+	A.trace("fallback",{source="settings",
+		state=(A.optionsDirections and A.optionsDirections())and"directions"or"refused"},"ui")
 	return nil
 end
 
