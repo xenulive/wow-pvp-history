@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.99
+-- WowPvpHistory 0.75.101
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -846,8 +846,7 @@ function A.sessionFigureNeeds(columns,rest,sessions,format,face)
 			for _,listed in ipairs(sessions)do
 				local text=sessionFigureText(column,listed,rest or{},format)
 				if type(text)=="string"then
-					text=text:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
-					local width=A.clientTextWidth(face,text)
+					local width=A.clientTextWidth(face,A.plainText(text))
 					if width~=nil and(needs[id]==nil or width>needs[id])then
 						needs[id]=width
 					end

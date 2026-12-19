@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.99
+-- WowPvpHistory 0.75.101
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -98,7 +98,6 @@ local MMR_LINE_DEFAULT=true
 
 local THEME_DEFAULT="blizzard"
 local RESULT_PAIR_DEFAULT="green"
-local category
 local attempted=false
 local registered=false
 
@@ -859,7 +858,6 @@ local function register()
 
 	s.RegisterAddOnCategory(made)
 
-	category=made
 	return true
 end
 
@@ -878,39 +876,11 @@ function A.optionsAvailable()
 	return registered
 end
 
-function A.openOptions(caller)
-	if not registered or type(category)~="table"then
-		return false
+function A.optionsDirections()
+	if not registered then
+		return nil
 	end
-
-	local open=type(Settings)=="table"and Settings.OpenToCategory
-	if type(open)~="function"then
-		return false
-	end
-
-	if A.inCombatLockdown()then
-		A.trace("open",{source="options",reason="combat"},"ui")
-		return false,"combat"
-	end
-
-	local ok,opened=pcall(function()
-		if type(category.GetID)~="function"then
-			return false
-		end
-		local id=category:GetID()
-		if id==nil then
-			return false
-		end
-		open(id)
-		return true
-	end)
-
-	if not ok or opened==true then
-		A.trace("panel-open",{source="client",reason=type(caller)=="string"and caller or"unnamed",
-			state=ok and"opened"or"threw"},"data")
-	end
-
-	return(ok and opened)==true
+	return("press Escape, then open Options, AddOns and %s"):format(CATEGORY_NAME)
 end
 
 A.on("PLAYER_LOGIN",function()

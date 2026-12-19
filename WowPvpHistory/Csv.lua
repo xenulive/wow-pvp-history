@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.99
+-- WowPvpHistory 0.75.101
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -1512,6 +1512,7 @@ local function buildFrame()
 	scroll:SetPoint("TOPLEFT",note,"BOTTOMLEFT",6,-12)
 	scroll:SetPoint("BOTTOMRIGHT",frame,"BOTTOMRIGHT",-34,46)
 	frame.scroll=scroll
+	A.focusBoxOnPress(scroll,frame)
 
 	local box=CreateFrame("EditBox","WowPvpHistoryCsvBox",scroll)
 	box:SetMultiLine(true)

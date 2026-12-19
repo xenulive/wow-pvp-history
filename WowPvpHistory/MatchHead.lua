@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.99
+-- WowPvpHistory 0.75.101
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -759,13 +759,24 @@ end
 
 local HEALER_CROSS="+"
 
+local function crossRoomOf(cross,faint)
+	A.style(cross,"label",faint and"loss"or"win")
+	return math.ceil(A.textRoom(cross,HEALER_CROSS))+A.metric("rowMarkGap")
+end
+
+local function cardNameFits(card,n,width,label,healer)
+	local name=card.names[n]
+	A.style(name,"nameNote","text")
+	return math.ceil(A.textRoom(name,label))<=width-A.metric("compSwatch")-A.metric("headCrestGap")
+		-(healer and crossRoomOf(card.crosses[n],false)or 0)
+end
+
 local function paintCardName(card,n,x,y,width,label,classToken,spec,faint,healer)
 	local cross=card.crosses[n]
 	local crossRoom=0
 	if healer then
-		A.style(cross,"label",faint and"loss"or"win")
+		crossRoom=crossRoomOf(cross,faint)
 		cross:SetText(HEALER_CROSS)
-		crossRoom=math.ceil(A.textRoom(cross,HEALER_CROSS))+A.metric("rowMarkGap")
 	else
 		cross:SetText("")
 		cross:Hide()
@@ -875,7 +886,7 @@ local function paintCards(line,h)
 				fs:Hide()
 				label:SetText("")
 				label:Hide()
-				return 0
+				return 0,0
 			end
 			local text=("%d"):format(value)
 			A.style(fs,"rowClock","text")
@@ -888,13 +899,18 @@ local function paintCards(line,h)
 			label:ClearAllPoints()
 			label:SetPoint("BOTTOMRIGHT",fs,"BOTTOMLEFT",-A.metric("rowMarkGap"),0)
 			label:Show()
-			return math.ceil(A.textRoom(fs,text))+math.ceil(A.textRoom(label,"avg MMR"))
-				+A.metric("rowMarkGap")*2
+			local labelRoom=math.ceil(A.textRoom(label,"avg MMR"))+A.metric("rowMarkGap")
+			return math.ceil(A.textRoom(fs,text))+labelRoom+A.metric("rowMarkGap"),labelRoom
 		end
 		local n=1
-		local ownRoom=figure(card.mmrMates,card.mmrMatesLabel,held.mmrYours,y)
-		paintCardName(card,n,pad,y,inner-ownRoom,"You",held.classToken,held.spec,false,
-			held.ownHealer==true)
+		local ownHealer=held.ownHealer==true
+		local ownRoom,labelRoom=figure(card.mmrMates,card.mmrMatesLabel,held.mmrYours,y)
+		if labelRoom>0 and not cardNameFits(card,n,inner-ownRoom,"You",ownHealer)then
+			card.mmrMatesLabel:SetText("")
+			card.mmrMatesLabel:Hide()
+			ownRoom=ownRoom-labelRoom
+		end
+		paintCardName(card,n,pad,y,inner-ownRoom,"You",held.classToken,held.spec,false,ownHealer)
 		for _,cell in ipairs(held.mates)do
 			n,y=n+1,y-step
 			paintCardName(card,n,pad,y,inner,shortName(cell),cell.classToken,cell.spec,false,

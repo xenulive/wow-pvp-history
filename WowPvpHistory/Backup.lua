@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.99
+-- WowPvpHistory 0.75.101
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -1095,6 +1095,15 @@ end
 
 local transfer
 
+function A.focusBoxOnPress(region,frame)
+	region:EnableMouse(true)
+	region:SetScript("OnMouseDown",function()
+		if frame.box then
+			frame.box:SetFocus()
+		end
+	end)
+end
+
 function A.buildCopyWindow(name,widthKey,heightKey)
 	local frame=CreateFrame("Frame",name,UIParent,"BasicFrameTemplateWithInset")
 	frame:SetSize(A.metric(widthKey),A.metric(heightKey))
@@ -1108,6 +1117,8 @@ function A.buildCopyWindow(name,widthKey,heightKey)
 	frame:SetScript("OnDragStart",A.startDrag)
 	frame:SetScript("OnDragStop",A.stopDrag)
 	A.stopDragOnHide(frame,nil,name)
+	A.focusBoxOnPress(frame,frame)
+	A.closeOnEscape(name)
 	frame:Hide()
 
 	frame.title=A.windowTitle(frame)

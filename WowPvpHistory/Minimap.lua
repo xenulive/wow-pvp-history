@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.99
+-- WowPvpHistory 0.75.101
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -607,15 +607,8 @@ local function buildButton()
 			if opened then
 				return
 			end
-			local where,why=A.openSettings()
-			if not where then
-				if why=="combat"then
-					A.say("no menu, and the client's settings panel cannot be opened in combat. "
-						.."/pvph opens the window and /pvph minimap sets this button")
-				else
-					A.say("no menu and no settings surface on this client. /pvph opens the window "
-						.."and /pvph minimap sets this button")
-				end
+			if not A.openSettings()then
+				A.say("no menu, and "..A.settingsRefused()..". /pvph opens the window")
 			end
 			return
 		end
