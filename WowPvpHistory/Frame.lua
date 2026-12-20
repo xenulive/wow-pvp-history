@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.101
+-- WowPvpHistory 0.75.102
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -10845,6 +10845,10 @@ local function paintViewChoice(_,_,_,columns,rowCount)
 		A.hideStatsOverview(window)
 	end
 
+	if kind~="spec"and type(A.forgetViewport)=="function"then
+		A.forgetViewport("the spec table")
+	end
+
 	if kind==nil or kind=="overview"then
 		shownSpec=nil
 		return
@@ -11196,10 +11200,10 @@ local function paintViewChoice(_,_,_,columns,rowCount)
 		A.notePromisedRoom("the pane below the comp table",A.metric("rowHeight"),room)
 	end
 
-	if type(A.noteViewport)=="function"then
+	if specsView and type(A.noteViewport)=="function"then
 		local _,why=A.bandHeight(window.compMatches.box)
 		A.noteViewport("the spec table",bandRoomUnder and(bandRoomUnder-bandOver)or nil,
-			A.metric("rowHeight"),specsView and detailOpen,why,window.compMatches.box,
+			A.metric("rowHeight"),detailOpen,why,window.compMatches.box,
 			{composed=bandRoomUnder~=nil,box=window.compMatches.name.."ScrollBox"})
 	end
 
