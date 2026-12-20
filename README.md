@@ -76,8 +76,8 @@ to keep it up to date. A release candidate shows on CurseForge and Wago as a bet
 release is also on the [WoWInterface page](https://www.wowinterface.com/downloads/info27266-PVPHistory.html), and a release
 candidate is not, since WoWInterface has no beta channel.
 
-Built for Retail WoW and the Forever client, from one zip. CurseForge and Wago list a release for both;
-WoWInterface lists it for Retail. Releases marked **Pre-release** are release candidates.
+Built for Retail WoW and the Forever client, from one zip. CurseForge, Wago and WoWInterface list
+a release for both. Releases marked **Pre-release** are release candidates.
 
 **Updating:** exit the game, delete the old `WowPvpHistory` folder, and unzip the new one in its place.
 Your history isn't stored in that folder, so it's kept.
@@ -169,4 +169,4 @@ The bundled Barlow Semi Condensed and IBM Plex Mono fonts are under the
 World of Warcraft is a trademark of Blizzard Entertainment, Inc. This addon is not affiliated with or
 endorsed by Blizzard.
 
-<!-- reviewed at 0.75.101 -->
+<!-- reviewed at 0.75.102 -->

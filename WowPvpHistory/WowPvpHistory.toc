@@ -1,7 +1,7 @@
 ## Interface: 120107, 120105, 16001
 ## Title: PvPHistory
 ## Notes: A history of your PvP matches and the players in them.
-## Version: 0.75.101
+## Version: 0.75.102
 ## X-License: MIT
 ## X-Website: https://pvphistory.xenu.live
 ## X-Curse-Project-ID: 1739823
@@ -16,7 +16,7 @@
 ## AddonCompartmentFuncOnEnter: WowPvpHistory_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: WowPvpHistory_OnAddonCompartmentLeave
 
-# WowPvpHistory 0.75.101
+# WowPvpHistory 0.75.102
 # Author:  Xenu-Sentinels
 # Project: wow-pvp-history
 #          https://github.com/xenulive/wow-pvp-history

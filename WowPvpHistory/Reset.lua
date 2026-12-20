@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.101
+-- WowPvpHistory 0.75.102
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
