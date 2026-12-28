@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -115,6 +115,8 @@ local function deepCopy(value)
 	end
 	return copy
 end
+
+A.deepCopy=deepCopy
 
 function A.storeReplaced()
 	local steps={
@@ -580,6 +582,8 @@ function A.repairStore(store)
 	repairField(store,repairs,"notes","table",{})
 	repairField(store,repairs,"seasons","table",{})
 	repairField(store,repairs,"pruneLog","table",{})
+	repairField(store,repairs,"lossLog","table",{})
+	repairField(store,repairs,"sizeSeen","table",nil)
 	repairEntries(store,repairs,"seasons")
 	local matchesCleared=repairIds(store,repairs,"matches")
 	local incompleteCleared=repairIds(store,repairs,"incomplete")
@@ -603,9 +607,20 @@ function A.dropRetiredUiKeys(ui)
 	end
 end
 
+local newerStore=false
+
+function A.newerStore()
+	return newerStore
+end
+
 local function initDB()
 	WowPvpHistoryDB=WowPvpHistoryDB or{}
 	db=WowPvpHistoryDB
+
+	newerStore=type(db.schema)=="number"and db.schema>A.schema
+	if newerStore then
+		db=deepCopy(db)
+	end
 
 	if type(db.schema)~="number"or db.schema<A.schema then
 		db.schema=A.schema
@@ -1074,6 +1089,15 @@ function A.noteError(err,where,handed)
 	local ok,at=pcall(A.stamp)
 	db.lastErrorAt=ok and at or nil
 	return true
+end
+
+function A.attempt(where,fn,...)
+	local ok,first,second,third=pcall(fn,...)
+	if ok then
+		return first,second,third
+	end
+	A.noteError(first,where)
+	return nil
 end
 
 function A.nextFrameOnce(fn,where)

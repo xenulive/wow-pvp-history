@@ -1,22 +1,11 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
 -- License: MIT, see LICENSE
 local _,A=...
 
-local specs={}
-local order={}
-
 local placedWindows={}
-
-local queued={}
-
-local typedSize={}
-
-local pooledKinds=setmetatable({},{__mode="k"})
-
-local SIZE_STEPS=8
 
 local buildFailed={}
 
@@ -35,175 +24,6 @@ function A.buildWindowOnce(kind,build,...)
 	return nil,not ok and tostring(built)or nil
 end
 
-function A.registerWindowKind(kind,spec)
-	if type(kind)~="string"or kind==""or type(spec)~="table"then
-		return false
-	end
-	if specs[kind]then
-		return false
-	end
-	if type(spec.authored)~="function"or type(spec.floor)~="function"then
-		return false
-	end
-	specs[kind]={
-		label=type(spec.label)=="string"and spec.label or kind,
-		authored=spec.authored,
-		floor=spec.floor,
-		pooled=spec.pooled==true or nil,
-		newest=type(spec.newest)=="function"and spec.newest or nil,
-		sized=type(spec.sized)=="function"and spec.sized or nil,
-		ceiling=type(spec.ceiling)=="function"and spec.ceiling or nil,
-		shares=type(spec.shares)=="string"and spec.shares~=kind and spec.shares or nil,
-		fits=spec.fits==true or nil,
-		point=type(spec.point)=="string"and spec.point or"CENTER",
-		x=type(spec.x)=="number"and spec.x or 0,
-		y=type(spec.y)=="number"and spec.y or 0,
-	}
-	order[#order+1]=kind
-	return true
-end
-
-function A.geometryKinds()
-	local out={}
-	for i=1,#order do
-		out[i]=order[i]
-	end
-	return out
-end
-
-local function ownerOf(kind)
-	local spec=specs[kind]
-	if spec and spec.shares and specs[spec.shares]then
-		return spec.shares
-	end
-	return kind
-end
-
-local function groupOf(kind)
-	local owner=ownerOf(kind)
-	local out={owner}
-	for i=1,#order do
-		local other=order[i]
-		if other~=owner and ownerOf(other)==owner then
-			out[#out+1]=other
-		end
-	end
-	return out
-end
-
-function A.windowShares(kind)
-	local owner=ownerOf(kind)
-	if owner==kind then
-		return nil
-	end
-	return owner
-end
-
-function A.windowLabel(kind)
-	local spec=specs[kind]
-	return spec and spec.label or nil
-end
-
-function A.windowFrameOf(kind)
-	local spec=specs[kind]
-	if not spec then
-		return nil
-	end
-	if spec.pooled then
-		if not spec.newest then
-			return nil
-		end
-		local ok,frame=pcall(spec.newest)
-		return ok and type(frame)=="table"and frame or nil
-	end
-	return spec.frame
-end
-
-function A.authoredGeometry(kind)
-	local spec=specs[kind]
-	if not spec then
-		return nil
-	end
-	local owner=ownerOf(kind)
-	if owner~=kind then
-		return A.authoredGeometry(owner)
-	end
-	local ok,width,height=pcall(spec.authored)
-	if not ok or type(width)~="number"or type(height)~="number"then
-		return nil
-	end
-	return width,height,spec.point,spec.x,spec.y
-end
-
-local function ownFloor(kind)
-	local ok,width,height=pcall(specs[kind].floor)
-	if ok and type(width)=="number"and type(height)=="number"then
-		return width,height
-	end
-	return A.authoredGeometry(kind)
-end
-
-function A.windowFloor(kind)
-	if not specs[kind]then
-		return nil
-	end
-	local width,height
-	local group=groupOf(kind)
-	for i=1,#group do
-		local w,h=ownFloor(group[i])
-		if type(w)=="number"and(width==nil or w>width)then
-			width=w
-		end
-		if type(h)=="number"and(height==nil or h>height)then
-			height=h
-		end
-	end
-	if width==nil or height==nil then
-		return nil
-	end
-	return width,height
-end
-
-local function ownCeiling(kind)
-	local spec=specs[kind]
-	if not spec.ceiling then
-		return nil
-	end
-	local ok,width=pcall(spec.ceiling)
-	if not(ok and type(width)=="number"and width>0)then
-		return nil
-	end
-	local authored=A.authoredGeometry(kind)
-	if type(authored)=="number"and authored>width then
-		return authored
-	end
-	return width
-end
-
-function A.windowCeiling(kind)
-	if not specs[kind]then
-		return nil
-	end
-	local narrowest
-	local group=groupOf(kind)
-	for i=1,#group do
-		local width=ownCeiling(group[i])
-		if type(width)=="number"and(narrowest==nil or width<narrowest)then
-			narrowest=width
-		end
-	end
-	return narrowest
-end
-
-local function registered(list,frame)
-	for i=1,#list do
-		if list[i].frame==frame then
-			return true
-		end
-	end
-	return false
-end
-
 local function globalName(frame)
 	local okName,given=pcall(frame.GetName,frame)
 	if okName and type(given)=="string"and given~=""then
@@ -216,8 +36,10 @@ function A.registerPlacedWindow(frame,point,x,y,onScaled,hooks)
 	if type(frame)~="table"or type(point)~="string"or point==""then
 		return false
 	end
-	if registered(placedWindows,frame)then
-		return false
+	for i=1,#placedWindows do
+		if placedWindows[i].frame==frame then
+			return false
+		end
 	end
 	local name=globalName(frame)
 
@@ -278,146 +100,6 @@ function A.replacePlacedWindows()
 	return names,refused
 end
 
-local function screenSize()
-	local width,height
-	if type(GetScreenWidth)=="function"then
-		local ok,value=pcall(GetScreenWidth)
-		if ok and type(value)=="number"and value>0 then
-			width=value
-		end
-	end
-	if type(GetScreenHeight)=="function"then
-		local ok,value=pcall(GetScreenHeight)
-		if ok and type(value)=="number"and value>0 then
-			height=value
-		end
-	end
-	return width,height
-end
-
-A.screenSize=screenSize
-
-local SCALE_MIN,SCALE_MAX,SCALE_STEP,SCALE_DEFAULT=70,150,5,100
-
-local scaledWindows={}
-
-local sessionScale=nil
-
-local storedPlaces={}
-
-function A.registerStoredPlace(convert)
-	if type(convert)~="function"then
-		return false
-	end
-	storedPlaces[#storedPlaces+1]=convert
-	return true
-end
-
-local function scaleStep(value)
-	local number=tonumber(value)
-	if number==nil or number~=number or number==math.huge or number==-math.huge then
-		return nil
-	end
-	local stepped=math.floor(number/SCALE_STEP+0.5)*SCALE_STEP
-	return math.max(SCALE_MIN,math.min(SCALE_MAX,stepped))
-end
-
-function A.windowScale()
-	local db=A.db()
-	if not db or type(db.ui)~="table"then
-		return SCALE_DEFAULT
-	end
-	return scaleStep(db.ui.windowScale)or SCALE_DEFAULT
-end
-
-function A.windowScaleRange()
-	return SCALE_MIN,SCALE_MAX,SCALE_STEP,SCALE_DEFAULT
-end
-
-function A.windowScaleApplied()
-	return sessionScale or A.windowScale()
-end
-
-local function scaleFactor()
-	return A.windowScaleApplied()/100
-end
-
-function A.sessionToStoredRatio()
-	if sessionScale==nil then
-		return 1
-	end
-	return sessionScale/A.windowScale()
-end
-
-function A.screenSizeFor(frame)
-	local width,height=screenSize()
-	local scale=nil
-	if type(frame)=="table"and type(frame.GetScale)=="function"then
-		local ok,read=pcall(frame.GetScale,frame)
-		if ok and type(read)=="number"and read>0 then
-			scale=read
-		end
-	end
-	scale=scale or scaleFactor()
-	return width and width/scale or nil,height and height/scale or nil
-end
-
-function A.stopDrag(frame)
-	frame.dragging=nil
-	pcall(frame.StopMovingOrSizing,frame)
-	pcall(frame.SetUserPlaced,frame,false)
-end
-
-function A.startDrag(frame)
-	frame.dragging=pcall(frame.StartMoving,frame)or nil
-end
-
-function A.stopDragOnHide(frame,stop,label)
-	frame:HookScript("OnHide",function(self)
-		if not self.dragging then
-			return
-		end
-		local dropped=stop~=nil and pcall(stop,self)
-		if self.dragging then
-			A.stopDrag(self)
-		end
-		A.trace("view",{source="drag-hide",state=dropped and"dropped"or"stopped",
-			kind=label or self.windowName},"ui")
-	end)
-end
-
-function A.standMovableWindow(frame)
-	frame:SetFrameStrata("MEDIUM")
-	frame:SetToplevel(true)
-	frame:SetClampedToScreen(true)
-	frame:SetMovable(true)
-	frame:EnableMouse(true)
-	frame:RegisterForDrag("LeftButton")
-	frame:SetScript("OnDragStart",A.startDrag)
-	A.stopDragOnHide(frame,function(self)
-		local drop=self:GetScript("OnDragStop")
-		if drop then
-			drop(self)
-		end
-	end)
-end
-
-function A.placeWindowHeading(frame)
-	frame.heading=A.windowTitle(frame)
-end
-
-function A.closeOnEscape(name)
-	if type(UISpecialFrames)~="table"then
-		return
-	end
-	for i=1,#UISpecialFrames do
-		if UISpecialFrames[i]==name then
-			return
-		end
-	end
-	UISpecialFrames[#UISpecialFrames+1]=name
-end
-
 function A.shownRegion(region)
 	if not region then
 		return nil
@@ -441,294 +123,6 @@ function A.frameFigure(frame,getter)
 	return value
 end
 
-function A.registerScaledWindow(frame,onScaled)
-	if type(frame)~="table"then
-		return false
-	end
-	if registered(scaledWindows,frame)then
-		return false
-	end
-	local name=globalName(frame)
-	scaledWindows[#scaledWindows+1]={
-		frame=frame,
-		name=name,
-		onScaled=type(onScaled)=="function"and onScaled or nil,
-	}
-	pcall(frame.SetScale,frame,scaleFactor())
-	return true
-end
-
-local function convertAnchors(frame,ratio)
-	local okCount,count=pcall(frame.GetNumPoints,frame)
-	if not okCount or type(count)~="number"or count<1 then
-		return false
-	end
-	local points,onRoot={},false
-	for i=1,count do
-		local ok,point,relativeTo,relativePoint,x,y=pcall(frame.GetPoint,frame,i)
-		if not ok or type(point)~="string"then
-			return false
-		end
-		local root=relativeTo==nil or relativeTo==UIParent
-		onRoot=onRoot or root
-		points[i]={point,relativeTo,relativePoint or point,
-			(type(x)=="number"and x or 0)*(root and ratio or 1),
-			(type(y)=="number"and y or 0)*(root and ratio or 1)}
-	end
-	if not onRoot then
-		return false
-	end
-	pcall(frame.ClearAllPoints,frame)
-	for i=1,#points do
-		local held=points[i]
-		pcall(frame.SetPoint,frame,held[1],held[2]or UIParent,held[3],held[4],held[5])
-	end
-	return true
-end
-
-local boundResize
-
-function A.applyWindowScale(from,stored)
-	local new=scaleFactor()
-	local scaled,refused,moved=0,0,0
-	for i=1,#scaledWindows do
-		local held=scaledWindows[i]
-		local frame=held.frame
-		local okOld,old=pcall(frame.GetScale,frame)
-		old=okOld and type(old)=="number"and old>0 and old or 1
-		if math.abs(old-new)>0.0001 and convertAnchors(frame,old/new)then
-			moved=moved+1
-		end
-		if pcall(frame.SetScale,frame,new)then
-			scaled=scaled+1
-		else
-			refused=refused+1
-		end
-		local screenW,screenH=A.screenSizeFor(frame)
-		local pooled=pooledKinds[frame]
-		local kind=pooled
-		for k=1,#order do
-			kind=kind or(specs[order[k]].frame==frame and order[k])or nil
-		end
-		local floorW,floorH
-		if kind then
-			floorW,floorH=A.windowFloor(kind)
-		end
-		local capW=type(screenW)=="number"and math.max(screenW,floorW or 0)or nil
-		local capH=type(screenH)=="number"and math.max(screenH,floorH or 0)or nil
-		local okW,width=pcall(frame.GetWidth,frame)
-		local okH,height=pcall(frame.GetHeight,frame)
-		local cut=false
-		if okW and type(width)=="number"and capW and width>capW then
-			cut=pcall(frame.SetWidth,frame,capW)or cut
-		end
-		if okH and type(height)=="number"and capH and height>capH then
-			cut=pcall(frame.SetHeight,frame,capH)or cut
-		end
-		if cut and kind and not pooled then
-			typedSize[ownerOf(kind)]=true
-		end
-		if pooled and type(floorW)=="number"then
-			pcall(frame.SetResizeBounds,frame,floorW,floorH,capW or floorW,capH or floorH)
-		end
-		if held.onScaled then
-			pcall(held.onScaled,frame,type(stored)=="number"and stored or nil)
-		end
-	end
-	for k=1,#order do
-		local kind=order[k]
-		local spec=specs[kind]
-		if spec and spec.frame then
-			pcall(boundResize,spec.frame,kind)
-		end
-		local owned=spec~=nil and ownerOf(kind)==kind
-		local entry=owned and A.storedGeometry(kind)or nil
-		if entry and type(stored)=="number"and entry.point then
-			entry.x,entry.y=(entry.x or 0)*stored,(entry.y or 0)*stored
-			A.setStoredGeometry(kind,entry)
-		elseif entry and stored=="restore"then
-			typedSize[kind]=nil
-			for _,member in ipairs(groupOf(kind))do
-				if specs[member].frame then
-					A.applyStoredGeometry(member)
-				end
-			end
-		end
-	end
-	if type(stored)=="number"then
-		for i=1,#storedPlaces do
-			pcall(storedPlaces[i],stored)
-		end
-	end
-	A.trace("scale",{
-		windowScale=A.windowScaleApplied(),
-		scaleFrom=from,
-		scaled=scaled,
-		scaleRefused=refused,
-		anchorsMoved=moved,
-		placesStored=type(stored)=="number"and"converted"or stored=="restore"and"restored"or"kept",
-	},"ui")
-	return scaled,refused
-end
-
-function A.setWindowScale(value,from)
-	local db=A.db()
-	if not db then
-		return false
-	end
-	local want=scaleStep(value)
-	if want==nil then
-		return false
-	end
-	local before=A.windowScale()
-	if type(db.ui)~="table"then
-		db.ui={}
-	end
-	db.ui.windowScale=want~=SCALE_DEFAULT and want or nil
-	sessionScale=nil
-	if A.notifyWindowScaleSetting then
-		pcall(A.notifyWindowScaleSetting)
-	end
-	A.applyWindowScale(type(from)=="string"and from or"setting",before/want)
-	return true
-end
-
-function A.windowScaleLines()
-	local out={}
-	out[1]=("window scale %d%% stored, %s this session, %d%% applied"):format(A.windowScale(),
-		sessionScale and(sessionScale.."%")or"none typed",A.windowScaleApplied())
-	if#scaledWindows==0 then
-		out[2]="no window is built yet, so none has taken the scale"
-		return out
-	end
-	for i=1,#scaledWindows do
-		local held=scaledWindows[i]
-		local okScale,effective=pcall(held.frame.GetEffectiveScale,held.frame)
-		local okShown,shown=pcall(held.frame.IsShown,held.frame)
-		local figure=okScale and A.unitFigure(effective)or nil
-		out[#out+1]=("  %s  effective %s, %s"):format(held.name or("window "..i),
-			figure and("%.2f"):format(figure)or"unread",okShown and(shown and"shown"or"hidden")or"unread")
-	end
-	return out
-end
-
-function A.setSessionWindowScale(value,from)
-	local restore=nil
-	if value==nil then
-		restore=sessionScale~=nil and"restore"or nil
-		sessionScale=nil
-	else
-		local want=scaleStep(value)
-		if want==nil then
-			return nil
-		end
-		sessionScale=want
-	end
-	A.applyWindowScale(from or"command",restore)
-	if type(A.refreshOptionsWindow)=="function"then
-		pcall(A.refreshOptionsWindow)
-	end
-	return A.windowScaleApplied()
-end
-
-local function fit(value,floor,ceiling)
-	if type(value)~="number"or value~=value or value==math.huge or value==-math.huge then
-		value=floor
-	end
-	if type(ceiling)=="number"and value>ceiling then
-		value=ceiling
-	end
-	if value<floor then
-		value=floor
-	end
-	return value
-end
-
-local function widthCeiling(kind,screenW)
-	local maxW=A.windowCeiling(kind)
-	if type(screenW)=="number"and(maxW==nil or screenW<maxW)then
-		maxW=screenW
-	end
-	return maxW
-end
-
-function A.clampGeometry(kind,geometry)
-	local floorW,floorH=A.windowFloor(kind)
-	if type(floorW)~="number"or type(floorH)~="number"then
-		return nil
-	end
-	if type(geometry)~="table"then
-		return nil
-	end
-
-	local screenW,screenH=A.screenSizeFor(specs[kind]and specs[kind].frame or nil)
-	local maxW=widthCeiling(kind,screenW)
-
-	local out={
-		width=fit(geometry.width,floorW,maxW),
-		height=fit(geometry.height,floorH,screenH),
-	}
-	if type(geometry.point)=="string"then
-		out.point=geometry.point
-		out.x=type(geometry.x)=="number"and geometry.x or 0
-		out.y=type(geometry.y)=="number"and geometry.y or 0
-	end
-	return out
-end
-
-local function store(create)
-	local db=A.db()
-	if not db then
-		return nil
-	end
-	if create then
-		db.ui=type(db.ui)=="table"and db.ui or{}
-		db.ui.geometry=db.ui.geometry or{}
-	end
-	return type(db.ui)=="table"and db.ui.geometry or nil
-end
-
-function A.storedGeometry(kind)
-	if not specs[kind]then
-		return nil
-	end
-	local held=store(false)
-	local entry=type(held)=="table"and held[ownerOf(kind)]or nil
-	if type(entry)~="table"or type(entry.width)~="number"or type(entry.height)~="number"then
-		return nil
-	end
-
-	local out={width=entry.width,height=entry.height}
-	if specs[kind].fits then
-		if entry.sized~=nil then
-			out.sized=entry.sized==true
-		else
-			local _,authoredH=A.authoredGeometry(kind)
-			out.sized=type(authoredH)=="number"and math.abs(entry.height-authoredH)>1
-		end
-	end
-	if type(entry.point)=="string"then
-		out.point=entry.point
-		out.x=type(entry.x)=="number"and entry.x or 0
-		out.y=type(entry.y)=="number"and entry.y or 0
-	end
-	return out
-end
-
-local function isAuthored(kind,geometry)
-	local width,height,point,x,y=A.authoredGeometry(kind)
-	if type(width)~="number"then
-		return false
-	end
-	if math.abs(geometry.width-width)>1 or math.abs(geometry.height-height)>1 then
-		return false
-	end
-	if geometry.point==nil then
-		return true
-	end
-	return geometry.point==point and math.abs(geometry.x-x)<=1 and math.abs(geometry.y-y)<=1
-end
-
 local function sizeState(geometry)
 	local width,height=A.unitFigure(geometry.width),A.unitFigure(geometry.height)
 	if width==nil or height==nil then
@@ -737,61 +131,17 @@ local function sizeState(geometry)
 	return A.ringNumber(width).."x"..A.ringNumber(height)
 end
 
-function A.setStoredGeometry(kind,geometry)
-	if not specs[kind]then
-		return false
-	end
-	local db=A.db()
-	if not db then
-		return false
-	end
-	local key=ownerOf(kind)
-
-	local fits=specs[key]and specs[key].fits or specs[kind].fits
-	local cleared=geometry==nil or(isAuthored(kind,geometry)and not(fits and geometry.sized==true))
-	if cleared then
-		local held=store(false)
-		if type(held)=="table"then
-			held[key]=nil
-			if next(held)==nil then
-				db.ui.geometry=nil
-			end
-		end
-	else
-		local held=store(true)
-		if type(held)~="table"then
-			return false
-		end
-		held[key]={
-			width=geometry.width,
-			height=geometry.height,
-			point=geometry.point,
-			x=geometry.x,
-			y=geometry.y,
-		}
-		if fits then
-			held[key].sized=geometry.sized==true
-		end
-	end
-
-	A.trace("view",{
-		source="geometry",
-		state=cleared and"cleared"or sizeState(geometry),
-		kind=kind,
-	},"ui")
-	return true
-end
-
 function A.retireSharedGeometry()
-	local held=store(false)
-	if type(held)~="table"then
+	local db=A.db()
+	local ui=db and type(db.ui)=="table"and db.ui or nil
+	local held=ui and ui.geometry
+	if not ui or type(held)~="table"then
 		return 0
 	end
 	local removed=0
-	for i=1,#order do
-		local kind=order[i]
+	for _,kind in ipairs(A.geometryKinds())do
 		local entry=held[kind]
-		if entry~=nil and ownerOf(kind)~=kind then
+		if entry~=nil and A.windowShares(kind)then
 			held[kind]=nil
 			removed=removed+1
 			local size
@@ -802,10 +152,7 @@ function A.retireSharedGeometry()
 		end
 	end
 	if removed>0 and next(held)==nil then
-		local db=A.db()
-		if db and db.ui then
-			db.ui.geometry=nil
-		end
+		ui.geometry=nil
 	end
 	return removed
 end
@@ -930,84 +277,6 @@ function A.lastRoomRead(name)
 	return held.branch,held.room,held.at
 end
 
-function A.frameGeometry(frame)
-	if type(frame)~="table"then
-		return nil
-	end
-	local okW,width=pcall(frame.GetWidth,frame)
-	local okH,height=pcall(frame.GetHeight,frame)
-	if not okW or not okH or type(width)~="number"or type(height)~="number"then
-		return nil
-	end
-
-	local out={width=width,height=height}
-	local ok,point,relativeTo,_,x,y=pcall(frame.GetPoint,frame,1)
-	if ok and type(point)=="string"and(relativeTo==nil or relativeTo==UIParent)then
-		out.point=point
-		out.x=type(x)=="number"and x or 0
-		out.y=type(y)=="number"and y or 0
-	end
-	return out
-end
-
-local function place(frame,geometry)
-	local ok=pcall(frame.SetSize,frame,geometry.width,geometry.height)
-	if geometry.point then
-		pcall(frame.ClearAllPoints,frame)
-		pcall(frame.SetPoint,frame,geometry.point,UIParent,geometry.point,geometry.x,geometry.y)
-	end
-	return ok
-end
-
-function A.applyStoredGeometry(kind)
-	local spec=specs[kind]
-	if not(spec and spec.frame)then
-		return false
-	end
-	local stored=A.storedGeometry(kind)
-	if not stored then
-		return false
-	end
-	local clamped=A.clampGeometry(kind,stored)
-	if not clamped then
-		return false
-	end
-	return place(spec.frame,clamped)and true or false
-end
-
-function A.windowSizeTyped(kind)
-	return typedSize[ownerOf(kind)]==true
-end
-
-function A.applyWindowGeometry()
-	for i=1,#order do
-		local kind=order[i]
-		local spec=specs[kind]
-		if spec and spec.frame then
-			local width,height,point,x,y=A.authoredGeometry(kind)
-			if type(width)=="number"then
-				place(spec.frame,{width=width,height=height,point=point,x=x,y=y})
-				typedSize[ownerOf(kind)]=nil
-			end
-		end
-	end
-	return true
-end
-
-function A.resetWindowGeometry()
-	local db=A.db()
-	if not db then
-		return false
-	end
-	for i=1,#order do
-		if ownerOf(order[i])==order[i]then
-			A.setStoredGeometry(order[i],nil)
-		end
-	end
-	A.applyWindowGeometry()
-	return true
-end
-
 function A.replaceOtherWindows()
 	local names,refused=A.replacePlacedWindows()
 	pcall(A.resetFinderPosition)
@@ -1042,11 +311,10 @@ end
 
 function A.resetGeometryLines()
 	local held,pooled=0,{}
-	for i=1,#order do
-		local kind=order[i]
-		if ownerOf(kind)==kind and A.storedGeometry(kind)~=nil then
-			if specs[kind].pooled then
-				pooled[#pooled+1]=specs[kind].label
+	for _,kind in ipairs(A.geometryKinds())do
+		if not A.windowShares(kind)and A.storedGeometry(kind)~=nil then
+			if A.windowPooled(kind)then
+				pooled[#pooled+1]=A.windowLabel(kind)
 			else
 				held=held+1
 			end
@@ -1271,7 +539,7 @@ local function placedState(frame)
 	return tostring(placed)
 end
 
-local function traceGrip(frame,kind,source,step,total,repaint,stored)
+local function traceGrip(source,fields,frame)
 	local live=A.frameGeometry(frame)
 	local names,count=A.anchorState(frame)
 	A.trace("view",{
@@ -1285,343 +553,68 @@ local function traceGrip(frame,kind,source,step,total,repaint,stored)
 		screen=screenState(frame),
 		placed=placedState(frame),
 		cursor=cursorState(),
-		step=step,
-		total=total,
-		repaint=repaint,
-		releaseStored=stored,
-		kind=kind,
+		step=fields.step,
+		total=fields.total,
+		repaint=fields.repaint,
+		releaseStored=fields.releaseStored,
+		kind=fields.kind,
 	},"ui")
 end
 
-boundResize=function(frame,kind)
-	local floorW,floorH=A.windowFloor(kind)
-	if type(floorW)~="number"then
-		return false
-	end
-	local screenW,screenH=A.screenSizeFor(frame)
-	local maxW=widthCeiling(kind,screenW)
-	if type(maxW)=="number"and maxW<floorW then
-		maxW=floorW
-	end
-	if type(screenH)=="number"and type(floorH)=="number"and screenH<floorH then
-		screenH=floorH
-	end
-	local ok=pcall(frame.SetResizable,frame,true)
-	if ok then
-		pcall(frame.SetResizeBounds,frame,floorW,floorH,maxW,screenH)
-	end
-	return ok
-end
-
-function A.seatGripPoint(grip)
-	local frame=type(grip)=="table"and grip.window or nil
-	if type(frame)~="table"then
-		return nil
-	end
-	local inset=A.metric("gripInset")
-	local panel=rawget(frame,"InsetBg")
-	local to,seat=frame,"frame"
-	if A.theme()=="blizzard"and type(panel)=="table"then
-		to,seat=panel,"inset"
-	end
-	grip:ClearAllPoints()
-	grip:SetPoint("BOTTOMRIGHT",to,"BOTTOMRIGHT",-inset,inset)
-	grip.gripSeat=seat
-	return seat
-end
-
-local function seatGrip(frame,kind,grip)
-	frame.grip=grip
-	grip.windowKind=kind
-	A.seatGripPoint(grip)
-	A.raiseGrip(grip)
-	pcall(frame.HookScript,frame,"OnShow",function()
-		A.raiseGrip(grip)
-	end)
-end
-
-local function leftButtonUp()
-	if type(IsMouseButtonDown)~="function"then
-		return false
-	end
-	local read,down=pcall(IsMouseButtonDown,"LeftButton")
-	return read and down==false
-end
-
-function A.attachResize(frame,kind,onResize)
-	local spec=specs[kind]
-	if not(spec and type(frame)=="table")then
-		return false
-	end
-	spec.frame=frame
-	A.registerScaledWindow(frame)
-
-	local floorW=A.windowFloor(kind)
-	if type(floorW)~="number"then
-		return false
-	end
-	boundResize(frame,kind)
-
-	local pressed,steps,resizedInPress=false,0,false
-
-	local function fireRepaint()
-		queued[kind]=nil
-		if onResize then
-			pcall(onResize)
-		end
-	end
-
-	local function queueRepaint()
-		if queued[kind]then
-			return
-		end
-		queued[kind]=true
-		local after=C_Timer and C_Timer.After
-		if type(after)~="function"then
-			fireRepaint()
-			return
-		end
-		after(0,fireRepaint)
-	end
-
-	frame:SetScript("OnSizeChanged",function()
-		if pressed and leftButtonUp()then
-			pressed=false
-		end
-		if pressed then
-			steps=steps+1
-			if steps<=SIZE_STEPS then
-				pcall(traceGrip,frame,kind,"grip-size",steps)
-			end
-			resizedInPress=true
-			return
-		end
-		queueRepaint()
-	end)
-
-	local function remember(resized)
-		local geometry=A.frameGeometry(frame)
-		if not geometry then
-			return
-		end
-		local ratio=A.sessionToStoredRatio()
-		local owner=ownerOf(kind)
-		if resized then
-			typedSize[owner]=nil
-		end
-		local keepSize=not resized and(ratio~=1 or typedSize[owner]==true)
-		if spec.fits then
-			local held=A.storedGeometry(kind)
-			geometry.sized=resized==true or(held~=nil and held.sized==true)
-		end
-		if ratio~=1 and geometry.point then
-			geometry.x,geometry.y=geometry.x*ratio,geometry.y*ratio
-		end
-		local keptFrom="stored"
-		if keepSize then
-			local held=A.storedGeometry(kind)
-			local width,height
-			if held then
-				width,height=held.width,held.height
-			else
-				width,height=A.authoredGeometry(kind)
-				keptFrom="authored"
-			end
-			if type(width)=="number"and type(height)=="number"then
-				geometry.width,geometry.height=width,height
-			end
-		end
-		A.setStoredGeometry(kind,geometry)
-		A.trace("place-stored",{
-			kind=kind,
-			windowScale=A.windowScaleApplied(),
-			placesStored=ratio~=1 and"converted"or"as-read",
-			sizeFrom=resized and"drag"or keepSize and((typedSize[owner]and ratio==1)and"typed-kept"or keptFrom)
-				or"frame",
+local WRITERS={
+	["stored"]=function(_,fields)
+		A.trace("view",{
+			source="geometry",
+			state=fields.state=="cleared"and"cleared"or sizeState(fields),
+			kind=fields.kind,
 		},"ui")
-	end
-	spec.remember=remember
-
-	if type(A.grip)=="function"then
-		local function released()
-			pressed=false
-			pcall(traceGrip,frame,kind,"grip-release",nil,steps,tostring(resizedInPress))
-			remember(resizedInPress)
-			if resizedInPress then
-				resizedInPress=false
-				queueRepaint()
-			end
+	end,
+	["typed-size"]=function(source,fields,frame)
+		local applied=A.frameGeometry(frame)
+		A.trace("view",{source=source,state=applied and sizeState(applied)or nil,kind=fields.kind},"ui")
+	end,
+	["drag-hide"]=function(source,fields)
+		A.trace("view",{source=source,state=fields.state,kind=fields.kind},"ui")
+	end,
+	["scale"]=function(_,fields)
+		A.trace("scale",{
+			windowScale=fields.windowScale,
+			scaleFrom=fields.scaleFrom,
+			scaled=fields.scaled,
+			scaleRefused=fields.scaleRefused,
+			anchorsMoved=fields.anchorsMoved,
+			placesStored=fields.placesStored,
+		},"ui")
+		if fields.session and type(A.refreshOptionsWindow)=="function"then
+			pcall(A.refreshOptionsWindow)
 		end
-		local function pressedDown()
-			steps=0
-			resizedInPress=false
-			pcall(traceGrip,frame,kind,"grip-press")
-			pressed=true
-		end
-		local function sizingStarted()
-			pcall(traceGrip,frame,kind,"grip-started")
-		end
-		local built,grip=pcall(A.grip,frame,released,pressedDown,sizingStarted)
-		if built and grip then
-			seatGrip(frame,kind,grip)
-		end
-	end
+	end,
+	["place-stored"]=function(_,fields)
+		A.trace("place-stored",{
+			kind=fields.kind,
+			windowScale=fields.windowScale,
+			placesStored=fields.placesStored,
+			sizeFrom=fields.sizeFrom,
+		},"ui")
+	end,
+	["window-moved"]=function(_,fields)
+		A.trace("window-moved",{kind=fields.kind,point=fields.point,x=A.unitFigure(fields.x),
+			y=A.unitFigure(fields.y),pointStored=fields.pointStored},"ui")
+	end,
+	["repaint-refused"]=function(source,fields)
+		A.trace("view",{source=source,state="refused",err=fields.reason,kind=fields.kind},"ui")
+	end,
+	["grip-press"]=traceGrip,
+	["grip-started"]=traceGrip,
+	["grip-size"]=traceGrip,
+	["grip-release"]=traceGrip,
+}
 
-	A.applyStoredGeometry(kind)
-	return true
-end
-
-function A.attachPooledResize(frame,kind,hooks)
-	local spec=specs[kind]
-	if not(spec and spec.pooled and type(frame)=="table"and type(hooks)=="table")then
-		return false
+function A.windowEvent(event,fields,frame)
+	local write=WRITERS[event]
+	if write then
+		write(event,fields,frame)
 	end
-	local floorW,floorH=A.windowFloor(kind)
-	if type(floorW)~="number"then
-		return false
-	end
-	A.registerScaledWindow(frame)
-	pooledKinds[frame]=kind
-	local screenW,screenH=A.screenSizeFor(frame)
-
-	if not pcall(frame.SetResizable,frame,true)then
-		return false
-	end
-	if type(screenW)=="number"and screenW<floorW then
-		screenW=floorW
-	end
-	if type(screenH)=="number"and type(floorH)=="number"and screenH<floorH then
-		screenH=floorH
-	end
-	pcall(frame.SetResizeBounds,frame,floorW,floorH,screenW,screenH)
-
-	local pressed,steps,resized,before=false,0,false,nil
-	frame:SetScript("OnSizeChanged",function()
-		if pressed and leftButtonUp()then
-			pressed=false
-		end
-		if not pressed then
-			return
-		end
-		steps=steps+1
-		if steps<=SIZE_STEPS then
-			pcall(traceGrip,frame,kind,"grip-size",steps)
-		end
-		resized=true
-	end)
-
-	local function paintNow()
-		pcall(hooks.repaint,frame)
-	end
-
-	local function repaint()
-		if type(hooks.repaint)~="function"then
-			return
-		end
-		local after=C_Timer and C_Timer.After
-		if type(after)~="function"then
-			paintNow()
-			return
-		end
-		after(0,paintNow)
-	end
-
-	local function released()
-		pressed=false
-		local stored
-		if type(hooks.release)=="function"then
-			local ok,held=pcall(hooks.release,frame,before)
-			stored=ok and tostring(held==true)or"unread"
-		end
-		pcall(traceGrip,frame,kind,"grip-release",nil,steps,tostring(resized),stored)
-		if resized then
-			resized=false
-			repaint()
-		end
-	end
-	local function pressedDown()
-		steps=0
-		resized=false
-		before=A.frameGeometry(frame)
-		pcall(traceGrip,frame,kind,"grip-press")
-		pressed=true
-	end
-	local function sizingStarted()
-		pcall(traceGrip,frame,kind,"grip-started")
-	end
-
-	if type(A.grip)~="function"then
-		return false
-	end
-	local built,grip=pcall(A.grip,frame,released,pressedDown,sizingStarted)
-	if not(built and grip)then
-		return false
-	end
-	seatGrip(frame,kind,grip)
-	return true
-end
-
-function A.pooledOpenSize(kind)
-	local stored=A.storedGeometry(kind)
-	if not stored then
-		return nil
-	end
-	return A.clampGeometry(kind,{width=stored.width,height=stored.height})
-end
-
-function A.pooledOpenPoint(kind)
-	local stored=A.storedGeometry(kind)
-	if not(stored and stored.point)then
-		return nil
-	end
-	local ratio=A.sessionToStoredRatio()
-	return stored.point,stored.x/ratio,stored.y/ratio
-end
-
-function A.storePooledSize(kind,width,height)
-	local held=A.storedGeometry(kind)
-	return A.setStoredGeometry(kind,{width=width,height=height,
-		point=held and held.point or nil,x=held and held.x or nil,y=held and held.y or nil})
-end
-
-function A.rememberPooledPoint(frame,kind)
-	local spec=specs[kind]
-	local live=spec and spec.pooled and A.frameGeometry(frame)or nil
-	local point,x,y,stored=nil,nil,nil,false
-	if live and live.point then
-		local step=type(frame.cascadeStep)=="number"and frame.cascadeStep or 0
-		local cascade=A.metric("detailCascade")*step
-		local ratio=A.sessionToStoredRatio()
-		point,x,y=live.point,(live.x-cascade)*ratio,(live.y+cascade)*ratio
-		local held=A.storedGeometry(kind)
-		local width,height
-		if held then
-			width,height=held.width,held.height
-		else
-			width,height=A.authoredGeometry(kind)
-		end
-		if type(width)=="number"and A.setStoredGeometry(kind,{width=width,height=height,
-			sized=held and held.sized or nil,point=point,x=x,y=y})then
-			local after=A.storedGeometry(kind)
-			stored=after~=nil and after.point==point
-		end
-	end
-	A.trace("window-moved",{kind=kind,point=point,
-		x=x and A.unitFigure(x)or nil,y=y and A.unitFigure(y)or nil,pointStored=stored},"ui")
-	return stored
-end
-
-function A.clearPooledPoints()
-	local cleared=0
-	for i=1,#order do
-		local kind=order[i]
-		local held=specs[kind].pooled and ownerOf(kind)==kind and A.storedGeometry(kind)or nil
-		if held and held.point then
-			A.setStoredGeometry(kind,{width=held.width,height=held.height,sized=held.sized})
-			cleared=cleared+1
-		end
-	end
-	return cleared
 end
 
 local function sizeFigure(kind,word,axis,current,frame)
@@ -1645,14 +638,13 @@ local function sizeFigure(kind,word,axis,current,frame)
 		if axis=="height"then
 			return screenH
 		end
-		return A.windowCeiling(kind)or screenW
+		return screenW
 	end
 	return nil
 end
 
-function A.sizeWindow(kind,widthWord,heightWord)
-	local spec=specs[kind]
-	if not spec then
+function A.typeWindowSize(kind,widthWord,heightWord)
+	if not A.windowLabel(kind)then
 		return nil,"kind"
 	end
 	local target=A.windowFrameOf(kind)
@@ -1671,32 +663,11 @@ function A.sizeWindow(kind,widthWord,heightWord)
 	if height==nil then
 		return nil,"height"
 	end
-	local clamped=A.clampGeometry(kind,{width=width,height=height})
-	if not clamped then
+	local applied=A.sizeWindow(kind,width,height)
+	if not applied then
 		return nil,"unread"
 	end
-	if spec.pooled and spec.sized then
-		pcall(spec.sized,target,clamped)
-	else
-		pcall(target.SetSize,target,clamped.width,clamped.height)
-		typedSize[ownerOf(kind)]=true
-	end
-	local applied=A.frameGeometry(target)
-	A.trace("view",{
-		source="typed-size",
-		state=applied and sizeState(applied)or nil,
-		kind=kind,
-	},"ui")
 	return applied
-end
-
-function A.rememberWindow(kind)
-	local spec=specs[kind]
-	if not(spec and spec.remember)then
-		return false
-	end
-	spec.remember()
-	return true
 end
 
 local HALVES={"matches","players","stats"}
@@ -1804,7 +775,12 @@ local function carryHidden(from,kind)
 	if not geometry then
 		return false
 	end
-	return place(target,geometry)
+	local sized=pcall(target.SetSize,target,geometry.width,geometry.height)
+	if geometry.point then
+		pcall(target.ClearAllPoints,target)
+		pcall(target.SetPoint,target,geometry.point,UIParent,geometry.point,geometry.x,geometry.y)
+	end
+	return sized
 end
 
 function A.takeHalf(kind)
@@ -1969,26 +945,43 @@ local function anchorClause(frame)
 	return("on %d points, %s"):format(count,table.concat(bare," and "))
 end
 
+function A.windowScaleLines()
+	local out={}
+	local scaled,typed=A.scaledWindows()
+	out[1]=("window scale %d%% stored, %s this session, %d%% applied"):format(A.windowScale(),
+		typed and(typed.."%")or"none typed",A.windowScaleApplied())
+	if#scaled==0 then
+		out[2]="no window is built yet, so none has taken the scale"
+		return out
+	end
+	for i=1,#scaled do
+		local frame=scaled[i]
+		local okScale,effective=pcall(frame.GetEffectiveScale,frame)
+		local okShown,shown=pcall(frame.IsShown,frame)
+		local percent=okScale and A.unitFigure(effective)or nil
+		out[#out+1]=("  %s  effective %s, %s"):format(globalName(frame)or("window "..i),
+			percent and("%.2f"):format(percent)or"unread",okShown and(shown and"shown"or"hidden")or"unread")
+	end
+	return out
+end
+
 function A.geometryLines()
 	local out={}
-	for i=1,#order do
-		local kind=order[i]
-		local spec=specs[kind]
+	for _,kind in ipairs(A.geometryKinds())do
+		local label,pooled=A.windowLabel(kind),A.windowPooled(kind)
 		local width,height=A.authoredGeometry(kind)
 		local floorW,floorH=A.windowFloor(kind)
 
-		local ceiling=A.windowCeiling(kind)
-		out[#out+1]=("%s  authored %sx%s, smallest %sx%s, largest %s")
-			:format(spec.label,figure(width),figure(height),figure(floorW),figure(floorH),
-				ceiling and(figure(ceiling).." wide, the screen tall")or"the screen")
+		out[#out+1]=("%s  authored %sx%s, smallest %sx%s, largest the screen")
+			:format(label,figure(width),figure(height),figure(floorW),figure(floorH))
 
-		local ownW=ownFloor(kind)
+		local ownW=A.windowOwnFloor(kind)
 		local binder
 		local ownAt,floorAt=A.unitFigure(ownW),A.unitFigure(floorW)
 		if ownAt~=nil and floorAt~=nil and ownAt<floorAt then
-			local group=groupOf(kind)
+			local group=A.windowGroup(kind)
 			for g=1,#group do
-				if group[g]~=kind and ownFloor(group[g])==floorW then
+				if group[g]~=kind and A.windowOwnFloor(group[g])==floorW then
 					binder=group[g]
 					break
 				end
@@ -2019,7 +1012,13 @@ function A.geometryLines()
 				or", no stored position"
 			out[#out+1]=("    stored %sx%s%s"):format(figure(stored.width),figure(stored.height),where)
 		else
-			out[#out+1]="    stored nothing, so it opens at the authored size"
+			local opens=not pooled and A.clampGeometry(kind,{width=width,height=height})or nil
+			if opens and(width-opens.width>1 or height-opens.height>1)then
+				out[#out+1]=("    stored nothing, so it opens at %sx%s, the authored size held to the screen")
+					:format(figure(opens.width),figure(opens.height))
+			else
+				out[#out+1]="    stored nothing, so it opens at the authored size"
+			end
 		end
 
 		local shown=A.windowFrameOf(kind)
@@ -2030,12 +1029,12 @@ function A.geometryLines()
 			local given=(okW and okH and type(givenW)=="number"and type(givenH)=="number")
 				and(", given %sx%s"):format(figure(givenW),figure(givenH))or", given size unread"
 			out[#out+1]=("    applied %sx%s %s%s%s"):format(figure(live.width),figure(live.height),
-				anchorClause(shown),given,spec.pooled and", on the newest one open"or"")
-			if not spec.pooled and A.windowSizeTyped(kind)then
+				anchorClause(shown),given,pooled and", on the newest one open"or"")
+			if not pooled and A.windowSizeTyped(kind)then
 				out[#out+1]="    the applied size was typed this session, so a move stores the stored size beside it"
 			end
-		elseif spec.pooled then
-			out[#out+1]=("    applied nothing, no %s being open"):format(spec.label)
+		elseif pooled then
+			out[#out+1]=("    applied nothing, no %s being open"):format(label)
 		else
 			out[#out+1]="    applied nothing, the window not having been built this session"
 		end

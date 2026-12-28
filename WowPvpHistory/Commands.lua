@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -131,9 +131,15 @@ local function reportStatus(db)
 		A.say(incomplete)
 	end
 
-	local notice=A.sizeNoticeLine(A.storedSize())
+	local size=A.storedSize()
+	A.noteSize(size)
+	local notice=A.sizeNoticeLine(size)
 	if notice then
 		A.say(notice)
+	end
+	local fileNotice=A.characterFileNotice(A.characterFileSize())
+	if fileNotice then
+		A.say(fileNotice)
 	end
 end
 
@@ -2327,7 +2333,7 @@ local function reportWindowSize(words)
 	elseif kind=="matches"then
 		A.showWindow()
 	end
-	local applied,why=A.sizeWindow(kind,widthWord,heightWord)
+	local applied,why=A.typeWindowSize(kind,widthWord,heightWord)
 	if not applied and why=="not built"and(kind=="match"or kind=="player")then
 		A.say(("no %s is open, so there is nothing to size"):format(A.windowLabel(kind)or kind))
 		return
@@ -2469,9 +2475,10 @@ local RECT_SURFACES={
 	grip=function()return A.windowFrameOf and A.windowFrameOf("matches")or nil end,
 	compare=function()return A.compareFrame and A.compareFrame()or nil end,
 	menu=function()return A.rowMenuFrame and A.rowMenuFrame()or nil end,
+	addons=function()return AddonList end,
 }
 local RECT_ORDER={"history","summary","players","match","table","player","banner","overlay",
-	"overlaytile","tooltip","finder","card","hold","grip","compare","menu"}
+	"overlaytile","tooltip","finder","card","hold","grip","compare","menu","addons"}
 
 local RECT_CORNERS={grip=64}
 
@@ -2623,6 +2630,7 @@ end
 
 local FOCUS_BOXES={search="the History list's search box",note="the newest match window's note box",
 	player="the newest player window's note box",tag="the newest player window's tag box",
+	comment="the newest player window's comment box",
 	transfer="the transfer window's box"}
 
 local function reportWindowFocus(words)
@@ -2645,7 +2653,7 @@ local function reportWindowFocus(words)
 	end
 	local label=FOCUS_BOXES[which]
 	if label==nil then
-		A.say(("/pvph window focus takes search, note, player, tag or transfer, and %q is none of them")
+		A.say(("/pvph window focus takes search, note, player, tag, comment or transfer, and %q is none of them")
 			:format(which))
 		return
 	end
@@ -2662,7 +2670,7 @@ end
 local function reportWindowType(words)
 	local which=words[3]and words[3]:lower()or nil
 	if which==nil or which=="search"or FOCUS_BOXES[which]==nil or words[4]==nil then
-		A.say("/pvph window type <note||player||tag||transfer> <text>")
+		A.say("/pvph window type <note||player||tag||comment||transfer> <text>")
 		return
 	end
 	local text=table.concat(words," ",4):match('^"(.*)"$')or table.concat(words," ",4)
@@ -2680,6 +2688,29 @@ local function reportWindowType(words)
 	end
 	A.trace("box-type",{kind=which,outcome="typed",chars=#text},"ui")
 	A.say(("%s holds %d %s, typed"):format(FOCUS_BOXES[which],#text,#text==1 and"character"or"characters"))
+end
+
+local BOX_KEYS={enter="OnEnterPressed",escape="OnEscapePressed"}
+
+local function reportWindowKey(words)
+	local key=words[3]and words[3]:lower()or nil
+	local which=words[4]and words[4]:lower()or nil
+	if BOX_KEYS[key]==nil or which=="search"or which=="transfer"or FOCUS_BOXES[which]==nil then
+		A.say("/pvph window key <enter||escape> <note||player||tag||comment>")
+		return
+	end
+	local box=type(A.windowEntryBox)=="function"and A.windowEntryBox(which)or nil
+	if box==nil or not box:IsVisible()then
+		A.trace("box-key",{kind=which,key=key,outcome="refused",reason="not-drawn"},"ui")
+		A.say(("%s is not on screen, so no key was pressed"):format(FOCUS_BOXES[which]))
+		return
+	end
+	box:SetFocus()
+	box:GetScript(BOX_KEYS[key])(box)
+	local held=#(box:GetText()or"")
+	A.trace("box-key",{kind=which,key=key,outcome="pressed",chars=held},"ui")
+	A.say(("%s took %s and holds %d %s"):format(FOCUS_BOXES[which],key=="enter"and"Enter"or"Escape",held,
+		held==1 and"character"or"characters"))
 end
 
 local function reportWindowCard(words)
@@ -2964,8 +2995,11 @@ local function reportWindow(word,words)
 
 	if word=="grip"then
 		local which=words[3]and words[3]:lower()or nil
+		if which~=nil and A.windowGripWord(which)then
+			return
+		end
 		if which~=nil and which~="hover"then
-			A.say(("/pvph window grip [hover]: the history window's resize grip as a pointer over it, and %q is not hover")
+			A.say(("/pvph window grip [hover||press||release||reach]: the history window's resize grip, and %q is none of them")
 				:format(which))
 			return
 		end
@@ -2980,6 +3014,31 @@ local function reportWindow(word,words)
 			pcall(handler,grip)
 		end
 		A.say(("history window grip: %s"):format(grip.gripDrawn or"unpainted"))
+		return
+	end
+
+	if word=="escape"then
+		A.windowEscapeWord()
+		return
+	end
+
+	if word=="keep"then
+		A.windowKeepWord()
+		return
+	end
+
+	if word=="back"then
+		A.windowBackWord()
+		return
+	end
+
+	if word=="addons"then
+		A.windowAddonsWord()
+		return
+	end
+
+	if word=="finder"then
+		A.windowFinderWord(words[3]and words[3]:lower()or nil)
 		return
 	end
 
@@ -3003,6 +3062,11 @@ local function reportWindow(word,words)
 		return
 	end
 
+	if word=="key"then
+		reportWindowKey(words)
+		return
+	end
+
 	if word=="card"then
 		reportWindowCard(words)
 		return
@@ -3023,11 +3087,12 @@ local function reportWindow(word,words)
 		local players=type(A.closePlayerWindows)=="function"and A.closePlayerWindows()or 0
 		A.say(("closed %d match %s and %d player %s"):format(matches,matches==1 and"window"or"windows",
 			players,players==1 and"window"or"windows"))
+		A.closeAddonsList()
 		return
 	end
 
 	if word~=nil then
-		A.say(("/pvph window takes reset, size, scale, scroll, store, player, menu, hover, round, click, dropdown, tile, rect, grip, half, select, focus, type, card, cell, heading, close or nothing, and %q is none of them")
+		A.say(("/pvph window takes reset, size, scale, scroll, store, player, menu, hover, round, click, dropdown, tile, rect, grip, half, select, focus, type, key, card, cell, heading, escape, addons, finder, keep, back, close or nothing, and %q is none of them")
 			:format(word))
 		return
 	end
@@ -3267,11 +3332,9 @@ local function reportSize()
 	for i=1,#roomLines do
 		A.say(roomLines[i])
 	end
+	A.say(A.characterFileLine(A.characterFileSize()))
 
-	local noted,notedError=pcall(A.noteCanary,size.constants)
-	if not noted then
-		A.noteError(notedError,"size-canary")
-	end
+	A.noteSize(size)
 end
 
 local function reportReset(confirmed)
@@ -3292,6 +3355,9 @@ local function reportReset(confirmed)
 		end
 		if before.sandboxed then
 			A.say("the sandbox is up, so the confirm would be refused. /reload ends it")
+		end
+		if before.newerStore then
+			A.say("the confirm would be refused. "..A.refusalText("newer-store"))
 		end
 		A.say("nothing has changed. /pvph reset confirm erases it")
 		return
@@ -4044,6 +4110,19 @@ local function reportOptions(word,target,tail)
 		return
 	end
 
+	if word=="read"then
+		local lines,apart,missing=A.optionsReadLines()
+		for i=1,#lines do
+			A.say(lines[i])
+		end
+		A.say(("%d %s on the page in the game's options, %d reading another value than the stored one, %d missing")
+			:format(#A.settingsPageRows(),#A.settingsPageRows()==1 and"control"or"controls",apart,missing))
+		local tab=A.settingsState()
+		A.trace("options-read",{state=A.settingsPageState(),n=#A.settingsPageRows(),delta=apart,short=missing,
+			rows=tab and#tab.rows or nil,total=tab and tab.listed or nil},"ui")
+		return
+	end
+
 	if word=="find"then
 		local text=tail or""
 		local left=A.optionsFind(text)
@@ -4129,7 +4208,7 @@ local function reportOptions(word,target,tail)
 			return
 		end
 		A.say(("unknown options command %q. client says where the game's Options holds them, find, slot, close, "
-			.."click, switch, hover and scroll work on the open settings, and a page opens the settings on it: %s")
+			.."read, click, switch, hover and scroll work on the open settings, and a page opens the settings on it: %s")
 			:format(word,table.concat(sections,", ")))
 		return
 	end
@@ -4152,7 +4231,107 @@ local function minimapShownText(state)
 	if not state.shown then
 		return"hidden"
 	end
+	if state.grouped then
+		return"shown in the group button"
+	end
 	return state.built and"shown"or"shown, not built"
+end
+
+local MINIMAP_GROUPED="the minimap button is in the group button, so %s. Group minimap buttons in "
+	.."the settings, switched off, gives each addon its own"
+
+local GROUP_UNREAD={
+	["not-grouped"]="no group button stands, so there is nothing to read",
+	["not-host"]="%s draws the group button, and only the addon that draws it can read it",
+	["no-button"]="the group button's frame could not be found on this client",
+	["not-open"]="the group button's menu is not open. A left click on the group button opens it",
+	unread="the client answered no color for the group button",
+}
+
+local function minimapGroupFrame()
+	local held=A.minimapGroupState()
+	if not held.grouped then
+		return nil,GROUP_UNREAD["not-grouped"]
+	end
+	if held.host~=A.UI_CONFIG.folder then
+		return nil,GROUP_UNREAD["not-host"]:format(held.host)
+	end
+	local frame=rawget(_G,(A.UI_CONFIG.prefix or A.UI_CONFIG.folder).."MinimapGroupButton")
+	if type(frame)~="table"then
+		return nil,GROUP_UNREAD["no-button"]
+	end
+	return frame
+end
+
+local function tooltipWidth(getter)
+	local ok,width=pcall(function()return GameTooltip[getter](GameTooltip)end)
+	if not ok or(type(canaccessvalue)=="function"and not canaccessvalue(width))or type(width)~="number"then
+		return"unread"
+	end
+	return("%.0f"):format(width)
+end
+
+local function minimapHoverWidth(frame)
+	local ok,text=pcall(function()
+		frame:GetScript("OnEnter")(frame)
+		if not(GameTooltip:IsShown()and GameTooltip:GetOwner()==frame)then
+			return"no tooltip"
+		end
+		return("%s asked, %s drawn"):format(tooltipWidth("GetMinimumWidth"),tooltipWidth("GetWidth"))
+	end)
+	pcall(function()frame:GetScript("OnLeave")(frame)end)
+	return ok and text or"unread"
+end
+
+local function reportMinimapGroupHover()
+	local button,why=minimapGroupFrame()
+	if not button then
+		A.say(why)
+		return
+	end
+	local menu=A.minimapGroupMenu()
+	if not(menu and menu:IsShown())then
+		A.say(GROUP_UNREAD["not-open"])
+		return
+	end
+	local parts={"group button "..minimapHoverWidth(button)}
+	for _,row in ipairs(menu.rows)do
+		if row:IsShown()then
+			parts[#parts+1]=("%s %s"):format(tostring(row.label:GetText()),minimapHoverWidth(row))
+		end
+	end
+	A.say("group hover: "..table.concat(parts,"; "))
+end
+
+local function reportMinimapGroupGround()
+	local button,why=minimapGroupFrame()
+	if not button then
+		A.say(why)
+		return
+	end
+	local ok,drawn=pcall(function()
+		local r,g,b,a=button.ground:GetVertexColor()
+		return("%.2f,%.2f,%.2f,%.2f drawn"):format(r,g,b,a)
+	end)
+	if not ok then
+		A.say(GROUP_UNREAD.unread)
+		return
+	end
+	local r,g,b,a=A.color("minimapGround")
+	A.say(("group ground: %s, %.2f,%.2f,%.2f,%.2f in the %s look"):format(drawn,r,g,b,a,A.theme()))
+end
+
+local function reportMinimapGroup()
+	local held=A.minimapGroupState()
+	local place=""
+	if held.grouped then
+		place=", the group button "..((held.free or held.angle)and minimapPlace(held)
+			or("where %s's own button is stored"):format(held.host))
+	end
+	A.say(("minimap buttons %s, %d %s a button, %s chosen%s"):format(
+		held.grouped and("grouped under "..held.host)or"not grouped",
+		held.members,held.members==1 and"addon showing"or"addons showing",
+		held.separate and"separate buttons"or"one button",place))
 end
 
 local function reportMinimap(word,side)
@@ -4165,8 +4344,8 @@ local function reportMinimap(word,side)
 	end
 
 	if word=="reset"then
-		if A.resetMinimap()then
-			A.say("minimap button reset to its default position and shown")
+		if A.resetMinimapButton()then
+			A.say(A.minimapResetLine())
 		else
 			A.say("the minimap button could not be built on this client")
 		end
@@ -4174,11 +4353,23 @@ local function reportMinimap(word,side)
 	end
 
 	if word=="show"or word=="hide"then
-		local wanted=word=="show"
-		if A.setMinimapShown(wanted)then
-			A.say("minimap button "..(wanted and"shown"or"hidden"))
+		if A.setMinimapButton(word=="show")then
+			A.say("minimap button "..minimapShownText(A.minimapState()))
 		else
 			A.say("the minimap button could not be built on this client")
+		end
+		return
+	end
+
+	if word=="group"then
+		if side=="hover"then
+			reportMinimapGroupHover()
+		elseif side=="ground"then
+			reportMinimapGroupGround()
+		elseif side then
+			A.say("/pvph minimap group takes hover or ground, or nothing for how the buttons stand")
+		else
+			reportMinimapGroup()
 		end
 		return
 	end
@@ -4189,8 +4380,9 @@ local function reportMinimap(word,side)
 	end
 
 	if word=="hover"then
-		local outcome=A.hoverMinimapButton(false)
+		local outcome,why=A.hoverMinimapButton(false)
 		A.say(outcome=="shown"and"minimap button tooltip shown"
+			or why=="grouped"and MINIMAP_GROUPED:format("it has no tooltip of its own to show")
 			or"the minimap button is not on screen, so it has no tooltip to show")
 		return
 	end
@@ -4200,21 +4392,24 @@ local function reportMinimap(word,side)
 			A.say("/pvph minimap click takes right, or nothing for a left click")
 			return
 		end
-		if A.clickMinimapButton(side=="right")=="clicked"then
+		local outcome,why=A.clickMinimapButton(side=="right")
+		if outcome=="clicked"then
 			A.say(side and"minimap button right-clicked"or"minimap button clicked")
+		elseif why=="grouped"then
+			A.say(MINIMAP_GROUPED:format("nothing was clicked"))
 		else
-			pointerRefused("not-drawn","the minimap button")
+			pointerRefused(why,"the minimap button")
 		end
 		return
 	end
 
 	if word then
-		A.say(("unknown minimap command %q. show, hide, reset, where, hover or click"):format(word))
+		A.say(("unknown minimap command %q. show, hide, reset, where, group, hover or click"):format(word))
 		return
 	end
 
 	local wanted=not state.shown
-	if A.setMinimapShown(wanted)then
+	if A.setMinimapButton(wanted)then
 		local after=A.minimapState()
 		A.say(("minimap button %s, %s"):format(minimapShownText(after),minimapPlace(after)))
 	else
@@ -4393,13 +4588,13 @@ local function reportAnnounceFigure(word,figure,extra)
 	if press=="minus"or press=="plus"then
 		local outcome=type(A.optionsStep)=="function"and A.optionsStep("announceTime",press)or"not-built"
 		if outcome=="clicked"then
-			A.say(("Shown for's %s clicked: the announcement stays up for %d seconds"):format(press,A.announceTime()))
+			A.say(("Announcement time's %s clicked: the announcement stays up for %d seconds"):format(press,A.announceTime()))
 		elseif outcome=="refused"then
-			A.say(("Shown for's %s is disabled at %d seconds, so nothing was clicked"):format(press,A.announceTime()))
+			A.say(("Announcement time's %s is disabled at %d seconds, so nothing was clicked"):format(press,A.announceTime()))
 		elseif outcome=="not-drawn"then
-			A.say("the Shown for row is not on the page showing. /pvph options alerts opens its page")
+			A.say("the Announcement time row is not on the page showing. /pvph options alerts opens its page")
 		else
-			A.say("the settings are not open, so Shown for has no button to click. /pvph options alerts opens them")
+			A.say("the settings are not open, so Announcement time has no button to click. /pvph options alerts opens them")
 		end
 		return
 	end
@@ -5144,6 +5339,8 @@ local function reportHold(word,sub,figure)
 			A.say("no hold preview is up")
 		elseif why=="no-frame"then
 			A.say("this client built no frame for the preview")
+		elseif why=="threw"then
+			A.say("the preview could not be drawn. /pvph status says what failed")
 		elseif why=="missing"then
 			A.say("/pvph hold preview takes saving [seconds], saved or off")
 		else
@@ -5380,6 +5577,11 @@ local function reportDebug(word,one,two,words)
 		return
 	end
 
+	if word=="published"then
+		A.publishedReadout()
+		return
+	end
+
 	if word=="export"then
 		A.openDebugExport()
 		return
@@ -5426,6 +5628,22 @@ local function reportDebug(word,one,two,words)
 		end
 		local _,outcome=A.stageNotesFault()
 		A.say(outcome)
+		return
+	end
+
+	if word=="type"then
+		if not A.debugEnabled()then
+			A.say("the debug ring is off, and typed letters are an instrument. /pvph debug on first")
+			return
+		end
+		local text=table.concat(words or{}," ",3)
+		if text==""then
+			A.say("/pvph debug type <text>  types the text into the match list's search box")
+			return
+		end
+		local n=A.typeMatchSearch(text)
+		A.say(n and("typing %d letters into the search box"):format(n)
+			or"the search box could not be reached. /pvph status says what failed")
 		return
 	end
 
@@ -5509,7 +5727,7 @@ local function reportDebug(word,one,two,words)
 	end
 
 	if word then
-		A.say(("unknown debug command %q. on, off, try, text, show, clear, export, fault, taint, fixture, sandbox or ceiling; "
+		A.say(("unknown debug command %q. on, off, try, text, show, clear, export, fault, taint, published, type, fixture, sandbox or ceiling; "
 			.."in the sandbox announce, tooltip, group or gates"):format(word))
 		return
 	end
@@ -5523,263 +5741,9 @@ local function reportDebug(word,one,two,words)
 	sayDebugTextState()
 end
 
-local USAGE={
-	"/pvph                the match history window",
-	"/pvph help           this list. commands is the same word",
-	"/pvph show [id]      the same window, on one match when an id is given. last is the newest,",
-	"                     last <format> the newest of one format, world among them",
-	"/pvph show <words>   on a tab, a half, a card and a scope: all or a format, matches stats,",
-	"                     beats where worth comp (comps specs maps bests builds zones killed ask), season season<n> alltime",
-	"                     180d 90d 30d 7d 3d 1d, in any order",
-	"/pvph status         what is held: version, counts, the last match, the drops",
-	"/pvph options        the settings, and closes them from there. client says where the game's Options holds them",
-	"/pvph options <page> the settings on one page: general, appearance, alerts,",
-	"                     aftermatch, notes, skill, recording, data or diagnostic. The older words all,",
-	"                     window, minimap, history and storage still open the page that holds",
-	"                     their rows",
-	"/pvph options close  closes the window from the settings, as Escape does",
-	"/pvph options find [words]  sets the settings' find box for this session; bare clears it",
-	"/pvph options slot <latest||pinned>  the copy the restore card reads, for this session",
-	"/pvph options click <erase||cancel||readpaste||store||backup||readcopy||paste>  presses that settings button as a click does; cancel closes the transfer window unconfirmed and readpaste presses its Read the paste, never a write",
-	"/pvph options switch <key> <on||off||back>  turns that settings switch as a click does and keeps the value before; back writes that value back",
-	"/pvph options hover [row]  shows a settings row's tooltip as the pointer does, the row named by its switch's key; bare takes it down",
-	"/pvph options scroll <n||top||bottom>  turns the wheel over the settings pane, n notches down or a negative n up",
-	"/pvph settings       the same word as options, its page, close, find and slot included",
-	"/pvph about          the window on its About tab: the name, the version and the license",
-	"/pvph about copy     the About tab with the website's copy box open",
-	"/pvph appearance     which appearance draws. game or dark holds one for this session, stored ends it",
-	"/pvph appearance colors [green||blue||white]  the win and loss colors; bare names the choice",
-	"/pvph appearance text [large||normal]  Large text, the list text one size up; bare names it",
-	"                     text try large or normal holds one for this session; text try stored ends it",
-	"/pvph appearance rows [dense||normal]  Dense rows, the list rows two thirds as tall; bare names it",
-	"/pvph appearance realms [on||off]  Realm names beside names in lists and chat lines; bare names it",
-	"/pvph appearance clock [game||24||12]  the clock every time draws in; bare names it",
-	"/pvph tab            whether the window opens on the tab last selected. remember or all",
-	"/pvph minimap        show or hide the minimap button. reset puts it back, where says where it sits,",
-	"                     hover shows its tooltip as a pointer would",
-	"                     click [right] presses it as a left or a right click does",
-	"/pvph alert          name who in a group or a finished match is already in the history",
-	"/pvph login          name the loaded version at every load. on or off",
-	"/pvph groupnotes     show the rating and the note on who joins, under the alerts",
-	"/pvph announce       name who you know across the screen when a match's roster resolves",
-	"                     preview draws a sample to drag; reset puts it back",
-	"                     preview full draws fifteen for this session, so a side wraps",
-	"                     last draws the last one again, as the card",
-	"                     time [2-30] how many seconds it stays up; size [percent] how large it draws",
-	"                     opacity [percent] how dark the ground behind each name is",
-	"                     shape card, headline, side or column holds one for this session,",
-	"                     stored ends it",
-	"                     crowd [players] how many the card lists before it is the headline",
-	"                     comp on or off warns of the other team's classes when you lose to them",
-	"                     rematch on or off says when the other team played you earlier this sitting",
-	"                     lock or unlock holds one for this session, lock stored ends it",
-	"                     try off holds the switch off for this session; try stored ends it",
-	"                     time try [2-30] holds a time for this session; time try stored ends it",
-	"                     time minus or plus clicks the Shown for row's button as a pointer would",
-	"/pvph overlay        a bar of the newest results of the format last played. on or off;",
-	"                     bare prints the settings and the ids it draws, newest first",
-	"                     count <4-10> how many; opacity <0-100> how dark the background is",
-	"                     combat on or off hides it in combat; two on or off adds a second row",
-	"                     for a second format played today; preview holds it up for this",
-	"                     session without storing, preview off puts it away",
-	"                     preview <format> holds it on that stored format for this session;",
-	"                     preview opacity <0-100> draws the background so for this session",
-	"                     hover <n> shows tile n's tooltip as a pointer would; hover off hides it",
-	"                     try off holds the switch off for this session; try stored ends it",
-	"/pvph tally          the round strip in a Solo Shuffle. on or off; bare prints its state",
-	"                     preview holds a sample up until typed again; reset puts it back",
-	"                     lock or unlock keeps it in place or lets it be dragged",
-	"/pvph postgame       the lines after a match or a duel. on or off; a fault still prints",
-	"                     nudge <2-10||off> one more line at that many losses in a row; bare nudge reads it",
-	"/pvph toast          a result card after a match that opens it on a click. on or off;",
-	"                     bare prints its state. preview holds a sample up until typed again;",
-	"                     lock or unlock keeps it in place or lets it be dragged; reset puts it back",
-	"                     seconds [2-30] how long it stays up; bare seconds reads it",
-	"                     seconds try [2-30] holds a time for this session; seconds try stored ends it",
-	"/pvph sound <bad||best||saved> [on||off]  a sound when somebody at the worst skill or attitude arrives, a best falls or a",
-	"                     match is saved. The word alone plays it once; bare reads all three",
-	"/pvph aftermatch     open the match's window once its instance is left. on or off; bare reads it",
-	"/pvph closeall       close every match and player window with the main window. on or off; bare reads it",
-	"/pvph sight          mark and name a player you wrote about when they appear. on or off; bare reads it",
-	"/pvph rivals         the players met 3 or more times against you, most first. on or off marks them; bare lists them",
-	"/pvph chatmark       a bar before the name of a player you wrote about in chat. on, off or sample; bare reads it",
-	"/pvph chat           which chat window the lines print in, and every window the General settings page offers",
-	"/pvph menu           write a note and a rating from the player right-click menu",
-	"/pvph tooltip        put the record, the last rating and the note on a unit tooltip",
-	"/pvph duel           record completed duels. on or off, and what the readout can see",
-	"/pvph world          record World PvP outings. on or off; bare reads it",
-	"/pvph record         record on the logged-in character. on or off; bare names every character not recorded",
-	"/pvph pause [minutes]  stop recording for that many minutes; bare says whether a pause is running",
-	"/pvph resume         end a running pause",
-	"/pvph hold           hold the exit while the scoreboard is read. on or off;",
-	"                     preview saving [seconds], saved or off draws its cover for this session",
-	"/pvph debug          record what the addon decides. on or off, show [cat] [n], clear [cat], export, fault",
-	"                     fault copy presses the staged fault panel's Copy a report as a click does",
-	"                     try off holds the ring off for this session; try stored ends it",
-	"/pvph debug text     show the harvest reading and the decoded columns on a match",
-	"/pvph repaint        the newest switch's timing. full or lean sets how a switch repaints",
-	"/pvph perf           what the addon takes of each frame, from the client's profiler",
-	"/pvph perf trace     what one debug ring write takes; again after a switch counts its writes",
-	"/pvph list [format]  the stored matches, newest first",
-	"/pvph search <text>  narrow the match list to names, specs or a map; commas join terms, - excludes, * is starred. No text clears it",
-	"/pvph filter result <all||won||lost||even||starred>  narrow the match list by result or to starred matches; all widens it again",
-	"/pvph filter remember <on||off>  whether the search and the filters are kept for the next load",
-	"                     remember try off keeps nothing for this session; remember try stored ends it",
-	"/pvph filter follow <on||off>  whether the strip, the graph and Stats read only what the search and filters leave",
-	"/pvph star [id]  star or unstar one match; alone, lists the starred matches",
-	"/pvph filter spec <spec||all>  narrow it to the spec you played. /pvph filter prints the choices and the count",
-	"/pvph filter zone <zone||all>  narrow the World PvP list and its strip to one zone; all widens it again",
-	"/pvph summary [fmt]  what a format adds up to: rating, win rate, length, counts, for the window's character and range",
-	"/pvph summary <fmt> <n>  the same figures for one season",
-	"/pvph comps [fmt] [n]  the enemy comps you have faced, worst first. n opens a row",
-	"/pvph comps pairs [fmt] [n] | trios [fmt]  the enemy pairs, and the window on Pairs or back for this session; nothing is stored",
-	"/pvph bests [fmt]    your bests per spec on a tab: damage, healing, peak rating and MMR, fastest win",
-	"/pvph milestones [fmt]  your milestones on a tab, newest first: round match counts, longest win streaks, first wins against a comp",
-	"/pvph medals [fmt]   your battleground medals on a tab: times taken, share and the last match for each",
-	"/pvph killed [today||week||month||all]  the players you killed most in World PvP over a window, held for this session",
-	"/pvph killed click  opens the first named Most killed row's player, as a click on the row does",
-	"/pvph partners [fmt]  who you queued with on an arena tab: matches, won-lost, rating change and the last day",
-	"/pvph ask [format]   the cards the Stats half draws on that tab, over the stored scope",
-	"/pvph ask sort <card> <met||won||default>  reorder one card's table, as a header click does",
-	"/pvph ask open [n||divider]  open row n of the lit card's table; divider clicks the comp table's divider; no number closes it; refused under Where you fight, Most killed, Maps, Bests, Builds or the All overview",
-	"/pvph ask under <on||off>  show the rows under the floor after the ranked rows, for this session; refused under Where you fight, Most killed, Maps, Bests, Builds or the All overview",
-	"/pvph ask specs <on||off>  the specs view in place of the cards, for this session",
-	"/pvph ask specs sort <column>  reorder the specs view, as a header click does",
-	"/pvph fold <graph||details> <open||shut>  fold for this session; nothing is stored",
-	"/pvph fold graph stored  let the graph's session fold go, so the stored fold draws again",
-	"/pvph graph mmr <on||off>  whether the Stats graph draws the gray MMR line; bare prints the switch",
-	"/pvph session [<n> <open||shut>]  each History session's key, count and fold, on All the grid lines drawn; n counts from the newest, held for this session",
-	"/pvph session recap [format]  the newest session's record, rating, best win, worst comp met and who you played most with",
-	"/pvph session recap hover [cell]  shows a recap cell's comp tooltip as the pointer does, best or worst on retail; bare takes it down",
-	"/pvph finder [on||off||dock||undock||reset]  the group finder's season tooltip; all but reset hold for the session",
-	"/pvph tiers          each rated format's PvP tiers and the rating each starts at",
-	"/pvph builds         the talent window's PvPHistory Builds window for your active spec: each build's share, win rate, rating change and marks",
-	"/pvph builds click   presses the PvPHistory Builds button on the Talents tab, as a click does",
-	"/pvph goal [<played> [won]||off]  the weekly goal of rated matches to play and win, 1 to 50 each;",
-	"                     bare reads it and this week's count, off removes it, and a played figure",
-	"                     alone clears the won one",
-	"/pvph lastweek       last week's rated and unrated matches, rating changes and World PvP outings on this character",
-	"/pvph rank           on Forever, your PvP rank and the points toward the next, and the week's honor and honor per hour",
-	"/pvph region [fmt]   what the summary strip and graph work out to, block by block",
-	"/pvph region list    the match list's edges and where each drawn element stands",
-	"/pvph region band    where the History search box, its count and the three filters stand",
-	"/pvph faults         checks that against what the models declare, and names what fails",
-	"/pvph faults verbose the same, naming every family it checked on a clean run",
-	"/pvph window [reset] each window's authored size, its smallest size and what is stored; reset puts the windows back",
-	"/pvph window reset announcements  the roster banner, round tally, result card and results bar back at their default places",
-	"/pvph window size [players] <w> [h]  both halves' size: a number, min, max, authored or same.",
-	"                     never stored; session says so",
-	"/pvph window size match|player <w> [h]  the newest match or player window, this session, never stored",
-	"/pvph window scale [<percent>||reset]  every window's scale. A percentage holds for this session and stores nothing; reset puts the setting back",
-	"/pvph window scroll top  the History list back to its top. Holds nothing and stores nothing",
-	"/pvph window scroll overview [top|bottom]  the All tab's Stats page moved to its top or bottom, or where it is. Holds nothing and stores nothing",
-	"/pvph window store   the store panel. window player <who> opens that player's window",
-	"/pvph window menu <id||last||draw||typed||short> [open||note||star||roster||print||talents||compare||result <win||loss||draw>]  a match row's menu, or one entry of it. menu close closes an open menu",
-	"/pvph window menu <id> reason <token||none>  picks from a left-early row's Set a reason menu, the id the entry's own",
-	"/pvph window hover [<id||last||draw||typed||short||left>]  the Shift tooltip on a match row where it is drawn; left takes the newest left-early row. No id hides it",
-	"/pvph compare        the matches picked for comparing: count, format, base, each id in column order, and the boxes the last list paint drew",
-	"/pvph compare add <id||last [n]>  pick a match; last n is the nth newest on the tab. remove <id> and clear take them out",
-	"/pvph compare box <id||last [n]>  press a row's pick box as a click there does; last n is the nth newest of the newest match's type",
-	"/pvph compare open   the Compare window over the picked matches. close shuts it and keeps them",
-	"/pvph compare tab <figures||rounds>  open the Compare window's Figures tab or its second tab, Rounds and lobby or Lobby",
-	"/pvph compare base <id>  make a picked match the base. rows prints each drawn row, its values, the best, each difference, the SAME IN ALL line, and on the second tab the rounds and each lobby row",
-	"/pvph compare scroll <n>  turns the wheel over the Lobby table, n notches down or a negative n up",
-	"/pvph window round [n]  the hover over round n's card in the newest match window. No number hides it",
-	"/pvph window round <n> click [right]  a click on round n's card: an open round takes won, or lost with right, and a typed one clears. It writes to the stored match",
-	"/pvph window dropdown [character||scope||result||spec]  open that dropdown's list. No word closes it",
-	"/pvph window dropdown <which> <n||fewest>  pick choice n, or the one with the fewest above 0, through its row's click. A character or scope pick holds for this session; dropdown stored puts the stored one back",
-	"/pvph window tile [rate||matches||mmr||length||last||rank]  a summary card's hover, rank the PVP RANK cell's. No word hides it",
-	"/pvph window tile <card> click  a click on that card, the LAST MATCH card opening the newest match",
-	"/pvph window scroll list||ask||match <notches||bottom>  the wheel over the History list, the Stats table or the newest match window. A negative count goes up; bottom turns until it stops",
-	"/pvph window half <history||stats||players||settings||about>  a click on that tab under the half on screen",
-	"/pvph window select <id||last||oldest||draw||typed||short>  a click on that match's row in the History list, which opens its window or closes it",
-	"/pvph window focus [search||note||player||tag||transfer]  give that box the keyboard as a click into it does. No word takes the keyboard back",
-	"/pvph window type <note||player||tag||transfer> <text>  types the text into that box as keys do; text in double quotes keeps its spaces",
-	"/pvph window card [hover||click <key||dashed>]  a Stats answer card's hover or click; dashed is the first whose hover names the floor. No word hides it",
-	"/pvph window cell [hover <row> <heading>]  the pointer over a cell of the newest match window, row counting the players' rows. No word hides it",
-	"/pvph window heading [hover <heading>]  the pointer on a heading over the newest match window's lobby table, WITH, VS or ROUNDS. No word hides it",
-	"/pvph window rect <history||summary||players||match||table||player||banner||overlay||overlaytile||tooltip||finder||card||hold||grip||compare||menu>  where it sits on screen, in pixels. grip is the history window's 64 pixel corner",
-	"/pvph window grip [hover]  the history window's resize grip as a pointer over it. No word puts it back",
-	"/pvph window close  close every match window and player window",
-	"/pvph window click [players] <who> [shift||ctrl||alt||shift-alt||ctrl-alt]  a click on that name in the newest match window, or in the players window. #N is a roster row; a modifier adds the name or the spec to the search instead",
-	"/pvph season        the client's season and rated counters, and what is declared. start, end, label, forget",
-	"/pvph season card <n> [format]  the season card of an ended season, as the lines Copy as text gives",
-	"/pvph left           matches left or abandoned, as the Other tab lists them for the window's character",
-	"/pvph incomplete     the same entries in a window, with the reason menu",
-	"/pvph <id>           one match in full",
-	"/pvph last [format]  the newest match in full, or the newest of one format, the ones show last opens",
-	"/pvph meter [id]     the newest match's dispels, or one match's, round by round",
-	"/pvph edit <id>      fill a field the capture did not record, marked as hand entered",
-	"/pvph notes          the players window: the index, and what you wrote on it",
-	"/pvph notes last     that window, scoped to the newest match. notes #<id> for one match",
-	"/pvph notes sort <recent||met||skill||attitude||player||trend||record||with||against> [up||down]  order the players list for this session",
-	"/pvph scoreboard sort <name||damage||healing||kb||honor||dispels||objective||swing||wins> [up||down]  order the match window for this session",
-	"/pvph notes skill <weak||below||average||good||strong||none||off>  narrow the list to one skill step",
-	"/pvph notes attitude <toxic||rude||neutral||friendly||great||none||off>  narrow the list to one attitude step",
-	"/pvph notes format <format||all>  narrow the list to players met in one format",
-	"/pvph notes side <with||against||all>  narrow the list to players met on one side",
-	"/pvph notes rivals <on||off>  narrow the list to rivals, most meetings against you first, for this session",
-	"/pvph notes search [text]  search the players list as the box does. No text clears it",
-	"/pvph notes open     presses the pane's Open window, opening the selected player's own window",
-	"/pvph notes chip <tag>  presses the tag chip naming it: a held tag's comes off, an offered one is added",
-	"/pvph notes tagbox [text]  types into the tag box, so the offered chips narrow; bare clears it",
-	"/pvph notes step <skill||attitude> <step>  presses that step; pressing the stored step clears it",
-	"/pvph notes window <chip||step||tagbox> ...  the same press on the selected player's own window",
-	"/pvph notes band <tag>  presses the roster band's chip, which takes that tag off the roster",
-	"/pvph notes comment remove <n>  presses the x on comment n of the selected player's window, from the top",
-	"/pvph card [name]    the group finder's name card for one name, none for your own. No name hides it",
-	"/pvph players        who has been played with and against, most matches first",
-	"/pvph player <text>  one player in full, matched on a stored name, with the player window's figures",
-	"/pvph note <who>     what you thought of a player. No text clears it",
-	"/pvph template <1-5> [text]  a phrase the note chips write into a note. No text clears it; bare lists them",
-	"/pvph rate <who>     set a player's skill from +2 to -2 or a step word. No value clears it",
-	"/pvph attitude <who>  set a player's attitude from +2 to -2 or a step word. No value clears it",
-	"/pvph words <skill||attitude> <1-5> [word]  replace a step word, worst step first. No word restores it; bare lists them",
-	"/pvph tag <who>      add one or more tags to a player",
-	"/pvph untag <who>    remove tags from a player. No tag removes all of them",
-	"/pvph tags           every tag in use with a count, most used first",
-	"/pvph roster <id>    tag or untag everyone in one match's roster in a single write",
-	"/pvph error         what threw last and when. clear forgets it",
-	"/pvph rebuild        rebuild the player index from the stored matches",
-	"/pvph undo           put back the last note, rating, tag or comment a window removed, within five seconds",
-	"/pvph tidy           players met once, over a year ago, with nothing written. confirm drops them from the players list",
-	"/pvph debug fixture [n]  write generated records, so the empty screens can be seen",
-	"/pvph debug fixture healer  deal the generated shuffles from a healer seat rather than a damage one",
-	"/pvph debug fixture samespec  put two of a generated shuffle lobby on one spec",
-	"/pvph debug fixture winning  win every generated shuffle round",
-	"/pvph debug fixture unrated  write only the generated matches that move no rating",
-	"/pvph debug fixture clear [confirm]  the bare word lists what would go; confirm removes every generated record, keeping what you wrote",
-	"/pvph debug sandbox [end]  this session reads an empty store that generated matches can fill, and your history is untouched. /reload or end ends it",
-	"/pvph debug ceiling <n||clear>  in the sandbox, measure the room against n values instead of the file's limit",
-	"/pvph debug announce <id||last>  in the sandbox, the announcement for that match's roster, drawn once",
-	"/pvph debug tooltip [who]  in the sandbox, the unit tooltip's block for that player. No name hides it",
-	"/pvph debug group <who> [who ...]  in the sandbox, the group alert's lines as if they had joined",
-	"/pvph debug gates <id||last>  in the sandbox, the gates line for that match's own side",
-	"/pvph size           how much is stored, how much is left, and what it is made of",
-	"/pvph room <n>       past 90% of the room, keep the newest n seasons: copy the older ones out, read the copy back, then remove them",
-	"/pvph backup         copy the whole history into this character's own file",
-	"/pvph restore        what the backup holds. /pvph restore confirm replaces the history",
-	"/pvph restore pinned the copy a reset set aside. confirm after it replaces the history",
-	"/pvph reset          what erasing everything would destroy. confirm after it does it",
-	"/pvph export         the whole history as one string, to copy out of the game",
-	"/pvph import         paste a history string back in. A copy of older seasons adds beside what is stored",
-	"/pvph export settings  your settings alone as one string, without positions or window sizes",
-	"/pvph import settings  paste a settings string in. The first click names what it holds, the second writes it",
-	"/pvph export csv    the history as a CSV file. [format] [since <date>] [last <n>] [part]",
-	"/pvph import csv     paste a CSV back in. Adds what is new, skips what is stored. force overrides",
-}
+local USAGE=A.UI_CONFIG.commands.usage
 
-local COMMAND_WORDS=(function()
-	local words,seen={},{}
-	for i=1,#USAGE do
-		local word=USAGE[i]:match("^/pvph (%a+)")
-		if word and not seen[word]then
-			seen[word]=true
-			words[#words+1]=word
-		end
-	end
-	return words
-end)()
+local COMMAND_WORDS=A.commandWords()
 
 local KNOWN_WORD={commands=true}
 for i=1,#COMMAND_WORDS do
@@ -5798,60 +5762,6 @@ local function commandSource(first)
 		return"id"
 	end
 	return"unknown"
-end
-
-local function editDistance(one,two,bound)
-	if one==two then
-		return 0
-	end
-	if math.abs(#one-#two)>bound then
-		return bound+1
-	end
-
-	local previous,current={},{}
-	for j=0,#two do
-		previous[j]=j
-	end
-	for i=1,#one do
-		current[0]=i
-		local best=current[0]
-		for j=1,#two do
-			local swap=one:sub(i,i)==two:sub(j,j)and 0 or 1
-			local step=math.min(previous[j]+1,current[j-1]+1,previous[j-1]+swap)
-			current[j]=step
-			if step<best then
-				best=step
-			end
-		end
-		if best>bound then
-			return bound+1
-		end
-		previous,current=current,previous
-	end
-	return previous[#two]
-end
-
-function A.nearestCommand(word)
-	if type(word)~="string"or word==""then
-		return nil
-	end
-	local wanted=word:lower()
-
-	for i=1,#COMMAND_WORDS do
-		if#wanted>=2 and COMMAND_WORDS[i]:sub(1,#wanted)==wanted then
-			return COMMAND_WORDS[i]
-		end
-	end
-
-	local bound=#wanted>=5 and 2 or 1
-	local best,at=nil,bound+1
-	for i=1,#COMMAND_WORDS do
-		local far=editDistance(wanted,COMMAND_WORDS[i],bound)
-		if far<=bound and far<at then
-			best,at=COMMAND_WORDS[i],far
-		end
-	end
-	return best
 end
 
 local SAMPLE_LINE={announce=true,tooltip=true,group=true,gates=true,ceiling=true}
@@ -5902,10 +5812,10 @@ local TAKES_NO_WORD={
 	undo="/pvph undo takes no word after it",
 }
 
-local TAKES_ONE_WORD={about="copy",error="clear",tidy="confirm",builds="click"}
+local TAKES_ONE_WORD={about="copy",error="clear",tidy="confirm",builds="click",lost="accept"}
 
 local LAST_WORD_READ={
-	repaint=2,appearance={colors=3,text={try=4,["*"]=3},rows=3,realms=3,clock=3,["*"]=2},tab=2,minimap={click=3,["*"]=2},alert=2,login=2,postgame={nudge=3,["*"]=2},toast={seconds={try=4,["*"]=3},["*"]=2},
+	repaint=2,appearance={colors=3,text={try=4,["*"]=3},rows=3,realms=3,clock=3,["*"]=2},tab=2,minimap={click=3,group=3,["*"]=2},alert=2,login=2,postgame={nudge=3,["*"]=2},toast={seconds={try=4,["*"]=3},["*"]=2},
 	tooltip=2,groupnotes=2,menu=2,duel=2,world=2,record=2,pause=2,list=2,region=2,faults=2,bests=2,milestones=2,medals=2,partners=2,
 	perf=2,aftermatch=2,closeall=2,sight=2,rivals=2,chatmark=2,meter=2,finder=2,sound=3,tally=2,star=2,
 	reset=2,summary=3,fold=3,graph=3,session={recap={hover=4,["*"]=3},["*"]=3},goal={off=2,["*"]=3},
@@ -5921,11 +5831,11 @@ local LAST_WORD_READ={
 	window={reset={announcements=3,["*"]=2},size=false,scale=3,scroll={overview=4,list=4,ask=4,match=4,["*"]=3},
 		store=2,player=false,menu={close=3,["*"]={result=5,reason=5,["*"]=4}},hover=3,
 		round={["*"]={click=5,["*"]=3}},click=false,dropdown={stored=3,["*"]=4},tile=4,
-		rect=3,grip=3,half=3,select=3,focus=3,card=4,cell=5,heading=4,close=2,["*"]=false},
+		rect=3,grip=3,half=3,select=3,focus=3,key=4,card=4,cell=5,heading=4,escape=2,addons=2,finder=3,keep=2,back=2,close=2,["*"]=false},
 	season={start=4,["end"]=3,forget=3,card=4,label=false,["*"]=false},
-	options={client=2,close=2,slot=3,click=3,switch=4,hover=3,scroll=3,find=false,all=3,["*"]=2},
-	debug={on=2,off=2,try=3,export=2,fault=3,sandbox=3,taint=3,ceiling=3,text=3,announce=3,tooltip=3,
-		gates=3,group=false,show=false,clear=false,fixture=false,["*"]=false},
+	options={client=2,close=2,read=2,slot=3,click=3,switch=4,hover=3,scroll=3,find=false,all=3,["*"]=2},
+	debug={on=2,off=2,try=3,export=2,fault=3,sandbox=3,taint=3,published=2,ceiling=3,text=3,announce=3,tooltip=3,
+		gates=3,group=false,show=false,clear=false,fixture=false,type=false,["*"]=false},
 	compare={add={last=4,["*"]=3},box={last=4,["*"]=3},remove=3,clear=2,
 		open=2,close=2,base=3,rows=2,tab=3,scroll=3,["*"]=false},
 }
@@ -6490,6 +6400,10 @@ SlashCmdList["WOWPVPHISTORY"]=function(msg)
 			A.say("no History list has been drawn since this load, so there is no session to name")
 			return
 		end
+		if shape=="stats"then
+			A.say("Stats is open and draws no match list, so there is no session to name. /pvph show matches draws it")
+			return
+		end
 		if shape=="undrawn"or lines==nil then
 			A.say("the list's last paint drew no session grid, so there is no session line to name")
 			return
@@ -6813,21 +6727,28 @@ SlashCmdList["WOWPVPHISTORY"]=function(msg)
 		return
 	end
 
+	if first=="lost"then
+		A.reportLost(words[2]~=nil)
+		return
+	end
+
 	if first=="restore"then
-		local which,confirmed=nil,false
+		local which,confirmed,replace=nil,false,false
 		for i=2,#words do
 			local word=words[i]:lower()
 			if word=="confirm"then
 				confirmed=true
 			elseif word=="pinned"then
 				which="pinned"
+			elseif word=="replace"then
+				replace=true
 			else
-				A.say(("/pvph restore [pinned] [confirm]: %q is neither pinned nor confirm, so nothing was"
-					.." restored"):format(words[i]))
+				A.say(("/pvph restore [pinned] [replace] [confirm]: %q is none of pinned, replace and "
+					.."confirm, so nothing was restored"):format(words[i]))
 				return
 			end
 		end
-		A.openRestore(which,confirmed)
+		A.openRestore(which,confirmed,replace)
 		return
 	end
 

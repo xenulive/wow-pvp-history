@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -23,7 +23,7 @@ local function historyReading(db,census)
 end
 
 local function canaryRegister(state)
-	if state.state=="lost"or state.state=="short"then
+	if state.state=="lost"or state.state=="short"or state.state=="rebuilt"or A.lossUnanswered()then
 		return"fault"
 	end
 	if state.state=="absent"or state.state=="unknown"then
@@ -37,7 +37,7 @@ local function backupRegister()
 	if not held or type(held.current)~="table"then
 		return"fault"
 	end
-	if type(held.refused)=="table"or type(held.failed)=="table"then
+	if type(held.refused)=="table"or type(held.failed)=="table"or A.newerStore()or A.lossUnanswered()then
 		return"standing"
 	end
 	return"routine"

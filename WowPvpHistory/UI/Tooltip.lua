@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -19,17 +19,30 @@ end
 
 local grounds={}
 
-local tooltipMeasured=false
+local widened={}
 
-local function releaseTooltip()
-	local ground=GameTooltip and grounds[GameTooltip]
+local watched={}
+
+local function releaseTooltip(tooltip)
+	local ground=grounds[tooltip]
 	if ground then
 		pcall(ground.Hide,ground)
 	end
-	if tooltipMeasured and GameTooltip and type(GameTooltip.SetMinimumWidth)=="function"then
-		tooltipMeasured=false
-		pcall(GameTooltip.SetMinimumWidth,GameTooltip,0)
+	if widened[tooltip]then
+		widened[tooltip]=nil
+		local force=false
+		pcall(tooltip.SetMinimumWidth,tooltip,0,force)
 	end
+end
+
+local function watchTooltip(tooltip)
+	if watched[tooltip]==nil then
+		watched[tooltip]=type(tooltip.HookScript)=="function"
+			and pcall(tooltip.HookScript,tooltip,"OnHide",function()
+				releaseTooltip(tooltip)
+			end)
+	end
+	return watched[tooltip]
 end
 
 local function tooltipGroundFor(tooltip)
@@ -49,13 +62,11 @@ local function tooltipGroundFor(tooltip)
 		ground:SetPoint("TOPLEFT",tooltip,"TOPLEFT",4,-4)
 		ground:SetPoint("BOTTOMRIGHT",tooltip,"BOTTOMRIGHT",-4,4)
 		ground:Hide()
-		if tooltip==GameTooltip and type(tooltip.HookScript)=="function"then
-			tooltip:HookScript("OnHide",releaseTooltip)
-		end
 		return ground
 	end)
 	if ok and type(made)=="table"then
 		grounds[tooltip]=made
+		watchTooltip(tooltip)
 		return made
 	end
 	return nil
@@ -89,12 +100,11 @@ function A.styleTooltip(tooltip)
 		return false
 	end
 	local measured=false
-	if type(tooltip.SetMinimumWidth)=="function"then
-		tooltip:SetMinimumWidth(A.metric("tooltipMeasure"))
+	if type(tooltip.SetMinimumWidth)=="function"and(watchTooltip(tooltip)or tooltip==GameTooltip)then
+		local force=true
+		tooltip:SetMinimumWidth(A.metric("tooltipMeasure"),force)
+		widened[tooltip]=true
 		measured=true
-		if tooltip==GameTooltip then
-			tooltipMeasured=true
-		end
 	end
 	A.groundTooltip(tooltip)
 	return measured
@@ -127,9 +137,7 @@ function A.keyedTooltip(owner,lines,anchor,kind)
 		else
 			GameTooltip:SetOwner(owner,type(anchor)=="string"and anchor or"ANCHOR_BOTTOM")
 		end
-		if A.styleTooltip(GameTooltip)then
-			tooltipMeasured=true
-		end
+		A.styleTooltip(GameTooltip)
 		local headR,headG,headB=A.color("accent")
 		local bodyR,bodyG,bodyB=A.color("text")
 		GameTooltip:SetText(lines[1],headR,headG,headB,1,true)
@@ -216,8 +224,8 @@ function A.hideOwnedTooltip(owner)
 end
 
 function A.hideTooltip()
-	releaseTooltip()
 	if GameTooltip then
+		releaseTooltip(GameTooltip)
 		pcall(GameTooltip.Hide,GameTooltip)
 	end
 end

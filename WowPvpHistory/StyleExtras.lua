@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -58,15 +58,6 @@ function A.resultPairChoices()
 		{value="blue",label="Blue and orange",tooltip="Wins in blue, losses in orange."},
 		{value="white",label="White and gray",tooltip="Wins in white, losses in gray."},
 	}
-end
-
-function A.resultPairColor(pair,entry)
-	local held=RESULT_PAIRS[pair]
-	local c=held and held[entry]
-	if c==nil then
-		return nil
-	end
-	return c[1],c[2],c[3],c[4]
 end
 
 function A.setResultPair(name,via)

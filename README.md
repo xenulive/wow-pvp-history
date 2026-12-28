@@ -2,7 +2,7 @@
 
 [![publish](https://github.com/xenulive/wow-pvp-history/actions/workflows/publish.yml/badge.svg)](https://github.com/xenulive/wow-pvp-history/actions/workflows/publish.yml)
 
-**A World of Warcraft addon that remembers your PvP matches, and everyone in them.**
+**Every arena, every battleground, every opponent, remembered.**
 
 The scoreboard disappears the moment you leave a match. PvPHistory keeps it: every arena, Solo Shuffle,
 battleground, Blitz, duel and World PvP fight is saved with its full roster, so you can look back at how
@@ -48,8 +48,11 @@ companion app.
 - With DeathHistory installed, each match and World PvP outing lists the deaths you had in it, and a
   click opens that death in DeathHistory.
 - Duel results, and your kills and deaths in the open world with War Mode on, or while flagged for PvP on a realm with no War Mode, with the players you killed most today, this week, this month or of all time.
-- Automatic backups on logout, export and import to move your history between computers or characters,
-  and CSV export for spreadsheets.
+- Automatic backups on logout, and a restore that adds back what's missing beside what you've played
+  since. Export and import move your history between computers or characters, and a CSV export goes to
+  spreadsheets.
+- A minimap button with a right-click menu. With DeathHistory installed, the two addons' buttons fold into
+  one, or stay apart if you prefer.
 
 <p align="center">
   <img src="screenshots/02-match-window.png" alt="A Solo Shuffle match, round by round" width="720">
@@ -169,4 +172,4 @@ The bundled Barlow Semi Condensed and IBM Plex Mono fonts are under the
 World of Warcraft is a trademark of Blizzard Entertainment, Inc. This addon is not affiliated with or
 endorsed by Blizzard.
 
-<!-- reviewed at 0.75.102 -->
+<!-- reviewed at 0.76.2 -->

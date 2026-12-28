@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -60,6 +60,8 @@ local FLAT={
 	menuGround={0.071,0.082,0.102,1},
 
 	tooltipGround={0.09,0.09,0.19},
+
+	minimapGround={0,0,0,0.6},
 
 	fault={1,0.353,0.353},
 
@@ -262,6 +264,9 @@ function A.repaintTheme(notify)
 			A.refreshWindow()
 		end
 	end)
+	if A.repaintMinimapFrames then
+		pcall(A.repaintMinimapFrames)
+	end
 	local repaint=configFunction("repaint")
 	if repaint then
 		pcall(repaint)
@@ -272,6 +277,9 @@ function A.repaintTheme(notify)
 			told()
 		end
 	end)
+	if A.settingsMoved then
+		pcall(A.settingsMoved,"theme","largeText","denseRows")
+	end
 end
 
 function A.setTheme(name)
@@ -741,7 +749,27 @@ function A.gripTint(state,theme)
 	return false,1,1,1
 end
 
+A.MINIMAP_ART={
+	ground="Interface\\Minimap\\UI-Minimap-Background",
+	border="Interface\\Minimap\\MiniMap-TrackingBorder",
+	highlight="Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight",
+	group=ADDON_PATH.."Media\\MinimapGroup.tga",
+}
+
 local METRICS={
+	minimapButton=31,
+	minimapIcon=19,
+	minimapGround=20,
+	minimapBorder=52,
+	minimapPadding=5,
+	minimapFallback=140,
+
+	groupRow=22,
+	groupIcon=16,
+	groupGap=6,
+	groupPad=4,
+	groupWidthMin=120,
+
 	dropdownWidth=150,
 	dropdownWidthMax=320,
 	dropdownRow=18,
@@ -750,6 +778,7 @@ local METRICS={
 	dropdownCaret=6,
 
 	gripSize=16,
+	gripInset=2,
 	gripIdleAlpha=0.7,
 
 	filterHeight=22,
@@ -797,6 +826,24 @@ local METRICS={
 
 	stepMin=26,
 	stepFigure=44,
+
+	cardRow=28,
+	cardHead=30,
+	setCardPad=12,
+	setCardGap=8,
+	cardIndent=16,
+	cardRule=2,
+	actionMin=80,
+	entryWidth=150,
+
+	setTabPad=8,
+	setTabGap=12,
+	setFindHeight=20,
+	setFindGap=6,
+	setHeadHeight=26,
+	setOutcomeHeight=18,
+	setOutcomeMark=6,
+	setBarRoom=16,
 }
 
 for name,value in pairs(configTable("metrics"))do

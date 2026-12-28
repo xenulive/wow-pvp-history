@@ -1,180 +1,73 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
 -- License: MIT, see LICENSE
 local _,A=...
 
-local BUTTON_NAME="WowPvpHistoryMinimapButton"
-
-local DEFAULT_ANGLE=205
-
-local RADIUS_PADDING=5
-
-local FALLBACK_MINIMAP_SIZE=140
-
-local button
-
-local function uiState(create)
+local function uiTable()
 	local db=A.db()
 	if not db then
 		return nil
 	end
-	if create then
-		db.ui=type(db.ui)=="table"and db.ui or{}
-	end
-	return type(db.ui)=="table"and db.ui or nil
+	db.ui=type(db.ui)=="table"and db.ui or{}
+	return db.ui
 end
 
-local function finite(value)
-	return type(value)=="number"and value==value and value~=math.huge and value~=-math.huge
+local function notifySetting()
+	if type(A.notifyMinimapSetting)=="function"then
+		A.notifyMinimapSetting()
+	end
 end
 
-local function storedAngle()
-	local ui=uiState(false)
-	local angle=ui and tonumber(ui.minimapAngle)
-	if not finite(angle)then
-		return DEFAULT_ANGLE
-	end
-	return angle%360
+function A.setMinimapButton(shown)
+	uiTable()
+	local matched=A.setMinimapShown(shown)
+	notifySetting()
+	return matched
 end
 
-local DEGREE_SIGN="\194\176"
-
-function A.minimapAngleText(angle)
-	if not finite(angle)then
-		return nil
-	end
-	return("%d%s"):format(math.floor(angle+0.5)%360,DEGREE_SIGN)
+function A.resetMinimapButton()
+	uiTable()
+	local matched=A.resetMinimap()
+	notifySetting()
+	return matched
 end
 
-local function storedFree()
-	local ui=uiState(false)
-	local held=ui and ui.minimapFree
-	if type(held)~="table"then
-		return nil
+function A.minimapResetLine()
+	if A.minimapState().grouped then
+		return"minimap button reset to its default position, and the group button's place with it"
 	end
-	local x,y=tonumber(held.x),tonumber(held.y)
-	if not(finite(x)and finite(y))then
-		return nil
-	end
-	return x,y
+	return"minimap button reset to its default position and shown"
 end
 
-local function storedShown()
-	local ui=uiState(false)
-	if not ui then
-		return true
-	end
-	return ui.minimapShown~=false
+function A.minimapGrouped()
+	return not A.minimapSeparate()
 end
 
-local function place()
-	if not(button and Minimap)then
-		return false
+function A.setMinimapGrouped(on)
+	uiTable()
+	local stored=A.setMinimapSeparate(not on)
+	if type(A.notifyMinimapGroupSetting)=="function"then
+		A.notifyMinimapGroupSetting()
 	end
-
-	return(pcall(function()
-		local x,y=storedFree()
-		if x and UIParent then
-			button:ClearAllPoints()
-			button:SetPoint("CENTER",UIParent,"BOTTOMLEFT",x,y)
-			return
-		end
-
-		local width=Minimap:GetWidth()or FALLBACK_MINIMAP_SIZE
-		local height=Minimap:GetHeight()or FALLBACK_MINIMAP_SIZE
-		local radius=(math.min(width,height)*0.5)+RADIUS_PADDING
-		local radians=math.rad(storedAngle())
-
-		button:ClearAllPoints()
-		button:SetPoint("CENTER",Minimap,"CENTER",
-			math.cos(radians)*radius,math.sin(radians)*radius)
-	end))
-end
-
-local function dragged()
-	if not(button and Minimap and GetCursorPosition)then
-		return
-	end
-
-	pcall(function()
-		local scale=Minimap:GetEffectiveScale()or 1
-		if scale==0 then
-			return
-		end
-		local cursorX,cursorY=GetCursorPosition()
-		local centerX,centerY=Minimap:GetCenter()
-		if not(cursorX and cursorY and centerX and centerY)then
-			return
-		end
-
-		local ui=uiState(true)
-		if not ui then
-			return
-		end
-		ui.minimapFree=nil
-		ui.minimapAngle=math.deg(math.atan2((cursorY/scale)-centerY,
-			(cursorX/scale)-centerX))%360
-		place()
-	end)
-end
-
-local function draggedFree()
-	if not(button and Minimap and GetCursorPosition)then
-		return
-	end
-
-	pcall(function()
-		local scale=Minimap:GetEffectiveScale()or 1
-		if scale==0 then
-			return
-		end
-		local cursorX,cursorY=GetCursorPosition()
-		if not(cursorX and cursorY)then
-			return
-		end
-
-		local ui=uiState(true)
-		if not ui then
-			return
-		end
-		ui.minimapFree={x=cursorX/scale,y=cursorY/scale}
-		place()
-	end)
-end
-
-local function shiftHeld()
-	if type(IsShiftKeyDown)~="function"then
-		return false
-	end
-	local ok,held=pcall(IsShiftKeyDown)
-	return ok and held==true
-end
-
-local function traceDrag(free)
-	if free then
-		local x,y=storedFree()
-		A.trace("minimap/drag",{state="free",x=A.unitFigure(x),y=A.unitFigure(y)},"ui")
-		return
-	end
-	A.trace("minimap/drag",{state="circle",angle=A.unitFigure(storedAngle())},"ui")
+	return stored
 end
 
 local MENU_ENTRIES={
 	{kind="title",text=A.displayName()},
 	{kind="button",text="Match history",run=function()A.toggleWindow()end},
-	{kind="button",text="Players",count="players",run=function()A.toggleNotes()end},
+	{kind="button",text="Players",players=true,run=function()A.toggleNotes()end},
 	{kind="button",text="Stats",run=function()A.showWindowState({body="stats",view="ask"})end},
 	{kind="divider"},
 	{kind="button",text="Settings",run=function()A.toggleSettings()end},
 	{kind="divider"},
-	{kind="button",text="Reset button position",run=function()A.resetMinimap()end},
+	{kind="button",text="Reset button position",run=function()A.resetMinimapButton()end},
 	{
 		kind="button",
 		text="Hide this button",
 		run=function()
-			A.setMinimapShown(false)
+			A.setMinimapButton(false)
 			A.say("minimap button hidden. /pvph minimap shows it again")
 		end,
 	},
@@ -202,62 +95,25 @@ local function playersMet()
 	return count
 end
 
-local function rightFigure(text)
-	return function(row)
-		pcall(function()
-			local right=row:AttachFontString()
-			right:SetPoint("RIGHT",row,"RIGHT",0,0)
-			right:SetJustifyH("RIGHT")
-			right:SetText(text)
-			local r,g,b=A.color("dimmer")
-			right:SetTextColor(r,g,b)
-		end)
-	end
-end
-
-local function buildRows(root)
-	local built,players={},nil
-	local canDivide=type(root.CreateDivider)=="function"
+function A.minimapMenuEntries()
+	local players=playersMet()
+	local entries={}
 	for i=1,#MENU_ENTRIES do
 		local entry=MENU_ENTRIES[i]
-		if entry.kind=="title"then
-			root:CreateTitle(entry.text)
-			built[#built+1]=entry.text
-		elseif entry.kind=="divider"then
-			if canDivide then
-				root:CreateDivider()
-				built[#built+1]="-"
-			end
+		if entry.players and players~=nil then
+			entries[i]={kind=entry.kind,text=entry.text,run=entry.run,count=A.groupedCount(players)}
 		else
-			local description=root:CreateButton(entry.text,entry.run)
-			built[#built+1]=entry.text
-			if entry.count=="players"and type(description)=="table"
-				and type(description.AddInitializer)=="function"then
-				local count=playersMet()
-				if count~=nil then
-					description:AddInitializer(rightFigure(A.groupedCount(count)))
-					players=count
-				end
-			end
+			entries[i]=entry
 		end
 	end
-	return built,players
+	A.trace("minimap/players",{n=clickable(),players=players},"ui")
+	return entries
 end
 
-local function openMenu(owner)
-	if type(MenuUtil)~="table"or type(MenuUtil.CreateContextMenu)~="function"then
-		return false,"no-menuutil"
+function A.minimapMenuFallback()
+	if not A.openSettings()then
+		A.say("no menu, and "..A.settingsRefused()..". /pvph opens the window")
 	end
-
-	local built,players
-	local ok,menu=pcall(MenuUtil.CreateContextMenu,A.shownRegion(owner),function(_,root)
-		built,players=buildRows(root)
-	end)
-
-	if ok and menu~=nil then
-		return true,nil,built,players
-	end
-	return false,"no-menu",built,players
 end
 
 local function headlineOf(record)
@@ -376,7 +232,7 @@ local function tone(name)
 	return{r,g,b}
 end
 
-function A.minimapLines()
+function A.minimapTooltip()
 	local accent,dim,dimmer,text=tone("accent"),tone("dim"),tone("dimmer"),tone("text")
 	local hint=pair("Click: match history "..A.HEAD_DOT.." Right click: menu",nil,dimmer)
 	local lines={}
@@ -384,15 +240,13 @@ function A.minimapLines()
 	local character=A.barCharacter()
 	local newest=character~=nil and newestMatch(character)or nil
 	if newest==nil or newest.format==nil then
-		lines[1]=pair(A.displayName(),nil,accent)
-		lines[2]=hint
+		lines[1]=hint
 		return lines,{state="empty"}
 	end
 	local recorder=A.barRecorder(character)
 
 	local format=newest.format
 	local meta={format=format,id=newest.id}
-	lines[#lines+1]=pair(A.displayName(),A.formatLabel(format),accent,dim)
 
 	local figures=A.todayFigures(format,character)or{}
 	if figures.rating~=nil or figures.change~=nil then
@@ -414,6 +268,7 @@ function A.minimapLines()
 		meta.record=figures.record
 	end
 
+	local now=time()
 	do
 		local session=newestSession()
 		local recap=session and type(A.sessionRecap)=="function"and A.sessionRecap(session,nil,recorder)or nil
@@ -437,7 +292,14 @@ function A.minimapLines()
 				words=words..A.colorEscape("dim").." since "..clock.."|r"
 			end
 			local tint=held.wins>held.losses and"win"or held.wins<held.losses and"loss"or"text"
-			lines[#lines+1]=pair("Tonight",words,dim,tone(tint))
+			local forms=type(A.sessionDayForms)=="function"
+				and A.sessionDayForms(session.startStamp or session.endStamp,now)or nil
+			local label=forms and forms[math.min(2,#forms)]or nil
+			if label==nil or(label=="Today"and figures.record~=nil)then
+				label="Session"
+			end
+			lines[#lines+1]=pair(label,words,dim,tone(tint))
+			meta.sessionDay=label
 			meta.tonight=("%d-%d-%d"):format(held.wins,held.losses,held.draws)
 		end
 	end
@@ -474,7 +336,8 @@ function A.minimapLines()
 	end
 
 	local block={pair(" ")}
-	local clock=A.clockWords(newest.openedAt or newest.completedAt)
+	local clock,lastDay=A.clockDayWords(newest.openedAt or newest.completedAt,now)
+	meta.lastDay=lastDay
 	if clock~=nil then
 		block[#block+1]=pair("Last match",clock,dim,dim)
 	else
@@ -508,7 +371,7 @@ function A.minimapLines()
 	local tail={}
 	tail[#tail+1]=result
 	tail[#tail+1]=side
-	local room=MAX_LINES-(#lines+1)
+	local room=MAX_LINES-(#lines+2)
 	for i=1,math.min(#tail,math.max(0,room))do
 		block[#block+1]=tail[i]
 		meta.faction=tail[i].faction or meta.faction
@@ -527,240 +390,28 @@ function A.minimapLines()
 	return lines,meta
 end
 
-function A.drawTooltipLines(tooltip,lines)
-	local drawn=0
-	for _,held in ipairs(lines or{})do
-		local l=held.leftColor or{1,1,1}
-		if held.right~=nil then
-			local r=held.rightColor or l
-			tooltip:AddDoubleLine(held.left,held.right,l[1],l[2],l[3],r[1],r[2],r[3])
-		else
-			tooltip:AddLine(held.left,l[1],l[2],l[3])
-		end
-		drawn=drawn+1
-	end
-	return drawn
-end
-
-local function showTooltip(owner)
-	GameTooltip:SetOwner(owner,"ANCHOR_LEFT")
-	if type(GameTooltip.ClearLines)=="function"then
-		GameTooltip:ClearLines()
-	end
-	local lines,meta=A.minimapLines()
-	local drawn=A.drawTooltipLines(GameTooltip,lines)
-	GameTooltip:Show()
+function A.minimapTooltipLines()
+	local lines,meta=A.minimapTooltip()
 	if meta.state=="empty"then
-		A.trace("minimap/tooltip",{state="empty"},"ui")
-		return
+		A.trace("minimap/figures",{state="empty"},"ui")
+		return lines
 	end
-
-	A.trace("minimap/tooltip",{
+	A.trace("minimap/figures",{
 		format=meta.format,
 		ratingFigure=meta.ratingFigure,
 		today=meta.today,
 		record=meta.record,
 		id=meta.id,
 		faction=meta.faction,
-		lines=drawn,
 		streak=meta.streak,
 		nextTier=meta.nextTier,
 		goal=meta.goal,
 		tonight=meta.tonight,
+		sessionDay=meta.sessionDay,
+		lastDay=meta.lastDay,
 		slot=meta.slot,
 	},"ui")
-end
-
-local function buildButton()
-	local made=CreateFrame("Button",BUTTON_NAME,Minimap)
-	made:SetSize(31,31)
-	made:SetFrameStrata("MEDIUM")
-	made:SetFrameLevel((Minimap:GetFrameLevel()or 1)+8)
-	made:RegisterForClicks("LeftButtonUp","RightButtonUp")
-	made:RegisterForDrag("LeftButton")
-	made:SetClampedToScreen(true)
-
-	local background=made:CreateTexture(nil,"BACKGROUND")
-	background:SetSize(20,20)
-	background:SetPoint("CENTER")
-	background:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
-	background:SetVertexColor(0,0,0,0.6)
-
-	local icon=made:CreateTexture(nil,"ARTWORK")
-	icon:SetSize(19,19)
-	icon:SetPoint("CENTER")
-	icon:SetTexture(A.ICON_TEXTURE)
-
-	local border=made:CreateTexture(nil,"OVERLAY")
-	border:SetSize(52,52)
-	border:SetPoint("TOPLEFT")
-	border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
-
-	made:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
-
-	made:SetScript("OnClick",function(self,mouseButton)
-		if mouseButton=="RightButton"then
-			local opened,refused,built,players=openMenu(self)
-			A.trace("minimap/menu",{state=opened and"opened"or"fallback",reason=refused,
-				n=clickable(),entries=built and table.concat(built,"+")or nil,
-				players=players},"ui")
-			if opened then
-				return
-			end
-			if not A.openSettings()then
-				A.say("no menu, and "..A.settingsRefused()..". /pvph opens the window")
-			end
-			return
-		end
-		A.toggleWindow()
-	end)
-
-	made:SetScript("OnDragStart",function(self)
-		self.dragging=true
-		self.dragFree=shiftHeld()or nil
-		self:SetScript("OnUpdate",self.dragFree and draggedFree or dragged)
-	end)
-	made:SetScript("OnDragStop",function(self)
-		local free=self.dragFree
-		self.dragging=nil
-		self.dragFree=nil
-		self:SetScript("OnUpdate",nil)
-		traceDrag(free)
-	end)
-	made:SetScript("OnHide",function(self)
-		self.dragging=nil
-		self.dragFree=nil
-		self:SetScript("OnUpdate",nil)
-	end)
-
-	made:SetScript("OnEnter",function(self)
-		if not GameTooltip then
-			return
-		end
-		local ok,err=pcall(showTooltip,self)
-		if not ok then
-			A.noteError(err,"minimap-tooltip")
-		end
-	end)
-	made:SetScript("OnLeave",function(self)
-		A.hideOwnedTooltip(self)
-	end)
-
-	return made
-end
-
-local function buttonOrNil()
-	if button then
-		return button
-	end
-	if not Minimap then
-		return nil
-	end
-	local ok,made=pcall(buildButton)
-	if not ok or not made then
-		return nil
-	end
-	button=made
-	place()
-	return button
-end
-
-function A.hoverMinimapButton(off)
-	local made=buttonOrNil()
-	if made==nil or not made:IsVisible()then
-		return"refused","not-drawn"
-	end
-	if off then
-		made:GetScript("OnLeave")(made)
-		return"hidden"
-	end
-	made:GetScript("OnEnter")(made)
-	return"shown"
-end
-
-function A.clickMinimapButton(right)
-	local made=buttonOrNil()
-	if made==nil or not made:IsVisible()then
-		return"refused","not-drawn"
-	end
-	made:GetScript("OnClick")(made,right and"RightButton"or"LeftButton")
-	return"clicked"
-end
-
-local function notifySetting()
-	if A.notifyMinimapSetting then
-		A.notifyMinimapSetting()
-	end
-end
-
-local function showPlaced()
-	if not buttonOrNil()then
-		return false
-	end
-	place()
-	return(pcall(button.Show,button))
-end
-
-function A.setMinimapShown(shown)
-	local ui=uiState(not shown)
-	if ui then
-		if shown then
-			ui.minimapShown=nil
-		else
-			ui.minimapShown=false
-		end
-	end
-	notifySetting()
-
-	if not shown then
-		if button then
-			pcall(button.Hide,button)
-		end
-		return true
-	end
-
-	return showPlaced()
-end
-
-function A.minimapShown()
-	return storedShown()
-end
-
-function A.resetMinimap()
-	local ui=uiState(false)
-	if ui then
-		ui.minimapAngle=nil
-		ui.minimapFree=nil
-		ui.minimapShown=nil
-	end
-	notifySetting()
-	return showPlaced()
-end
-
-function A.applyMinimapState()
-	if not storedShown()then
-		if button then
-			return(pcall(button.Hide,button))
-		end
-		return true
-	end
-
-	return showPlaced()
-end
-
-function A.minimapAvailable()
-	return Minimap~=nil
-end
-
-function A.minimapState()
-	local x,y=storedFree()
-	return{
-		shown=storedShown(),
-		angle=storedAngle(),
-		free=x and{x=x,y=y}or nil,
-		built=button~=nil,
-		available=A.minimapAvailable(),
-	}
+	return lines,{right=A.formatLabel(meta.format),rightColor="dim"}
 end
 
 A.on("PLAYER_LOGIN",function()

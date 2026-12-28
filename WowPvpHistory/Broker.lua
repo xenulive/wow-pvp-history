@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -23,7 +23,7 @@ local function refreshContained()
 end
 
 function A.brokerText()
-	local _,meta=A.minimapLines()
+	local _,meta=A.minimapTooltip()
 	if type(meta)~="table"or meta.state=="empty"then
 		return A.displayName()
 	end
@@ -104,8 +104,8 @@ function A.brokerRegister(via)
 			label=A.displayName(),
 			icon=A.ICON_TEXTURE,
 			text=A.displayName(),
-			OnClick=function()
-				local clicked,err=pcall(A.toggleWindow)
+			OnClick=function(frame,button)
+				local clicked,err=pcall(A.minimapEntry().click,frame,button)
 				if not clicked then
 					A.noteError(err,"broker-click")
 				end

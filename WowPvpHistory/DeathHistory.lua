@@ -1,27 +1,23 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
 -- License: MIT, see LICENSE
 local _,A=...
 
-local CONTRACT_VERSION=1
+local DEATHS_BETWEEN={
+	peer="DeathHistoryAPI",version=1,call="DeathsBetween",list=true,
+	fields={"id","at",killer={"name","class","spellId","environment"}},
+}
 
-local function reasonWord(reason)
-	if type(reason)~="string"then
-		return"unreadable"
-	end
-	local word=reason:lower():gsub("[^%w%-]",""):sub(1,24)
-	return word~=""and word or"unreadable"
-end
+local DEATHS_COUNTED={
+	peer="DeathHistoryAPI",version=1,call="DeathsBetween",list=true,quiet=true,
+	fields={"id"},
+}
 
-local function remote(name)
-	local api=_G.DeathHistoryAPI
-	local fn=type(api)=="table"and api[name]or nil
-	return type(fn)=="function"and fn or nil
-end
+local OPEN_DEATH={peer="DeathHistoryAPI",version=1,call="OpenDeath"}
 
-function A.deathsOf(record)
+function A.deathsOf(record,how)
 	if type(record)~="table"then
 		return{state="refused",reason="no-record"}
 	end
@@ -30,10 +26,6 @@ function A.deathsOf(record)
 	end
 	if A.isFixtureRecord(record)then
 		return{state="refused",reason="fixture"}
-	end
-	local fn=remote("DeathsBetween")
-	if fn==nil then
-		return{state="absent"}
 	end
 	local guid=record.character
 	if type(guid)~="string"or guid==""then
@@ -44,24 +36,18 @@ function A.deathsOf(record)
 		return{state="refused",reason="no-span"}
 	end
 
-	local ok,list,reason=pcall(fn,guid,from,to)
-	if not ok then
-		return{state="threw"}
+	local state,deaths,reason=A.lookUp(how or DEATHS_BETWEEN,guid,from,to)
+	if state=="answered"then
+		return{state="listed",deaths=deaths}
 	end
-	if type(list)~="table"then
-		return{state="refused",reason=reasonWord(reason)}
-	end
-	if#list==0 then
-		return{state="none"}
-	end
-	return{state="listed",deaths=list}
+	return{state=state,reason=state=="refused"and reason or nil}
 end
 
 function A.deathCount(record)
 	if type(record)~="table"or record.format=="duel"then
 		return nil
 	end
-	local found=A.deathsOf(record)
+	local found=A.deathsOf(record,DEATHS_COUNTED)
 	if found.state=="listed"then
 		return#found.deaths
 	end
@@ -170,75 +156,14 @@ function A.deathSection(record)
 end
 
 function A.openDeath(id)
-	local fn=remote("OpenDeath")
-	local opened,reason=false,"absent"
-	if fn~=nil then
-		local ok,answer,why=pcall(fn,id)
-		opened=ok and answer==true
-		reason=(not ok and"threw")or(not opened and reasonWord(why))or""
+	local state,_,why=A.lookUp(OPEN_DEATH,id)
+	local opened=state=="answered"
+	local reason=nil
+	if state=="refused"then
+		reason=why
+	elseif not opened then
+		reason=state
 	end
-	A.trace("deathhistory-open",{id=id,opened=opened,reason=reason~=""and reason or nil},
-		"ui")
+	A.trace("deathhistory-open",{id=id,opened=opened,reason=reason},"ui")
 	return opened
 end
-
-local function summary(kind,record)
-	return{
-		kind=kind,
-		id=record.id,
-		format=record.format,
-		label=type(record.map)=="table"and record.map.name or nil,
-		openedEpoch=record.openedEpoch,
-		completedEpoch=record.completedEpoch,
-	}
-end
-
-local function matchAt(guid,epoch)
-	if type(guid)~="string"or guid==""or type(epoch)~="number"then
-		return nil,"args"
-	end
-	if A.sandboxed()then
-		return nil,"sandbox"
-	end
-	local db=A.db()
-	if type(db)~="table"or type(db.matches)~="table"then
-		return nil,"store"
-	end
-	for i=1,#db.matches do
-		local record=db.matches[i]
-		if type(record)=="table"and record.character==guid and record.format~="duel"
-			and not A.isFixtureRecord(record)
-			and type(record.openedEpoch)=="number"and type(record.completedEpoch)=="number"
-			and record.openedEpoch<=epoch and epoch<=record.completedEpoch then
-			return summary(record.format=="world"and"world"or"match",record)
-		end
-	end
-	return nil,"none"
-end
-
-local function openMatch(kind,id)
-	if kind~="match"and kind~="world"then
-		return false,"args"
-	end
-	if id==nil then
-		return false,"args"
-	end
-	local record=A.match(id)
-	if type(record)~="table"then
-		return false,"unknown"
-	end
-	if(record.format=="world")~=(kind=="world")then
-		return false,"unknown"
-	end
-	local ok,_,outcome=pcall(A.raiseMatchWindow,"match",id,"deathhistory")
-	if not ok or(outcome~="opened"and outcome~="raised")then
-		return false,"refused"
-	end
-	return true
-end
-
-_G.WowPvpHistoryAPI={
-	version=CONTRACT_VERSION,
-	MatchAt=matchAt,
-	OpenMatch=openMatch,
-}

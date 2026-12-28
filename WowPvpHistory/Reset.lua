@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -65,6 +65,7 @@ function A.resetPreview()
 		nextIncompleteId=db.nextIncompleteId,
 		inFlight=A.matchInFlight(db),
 		sandboxed=A.sandboxed(),
+		newerStore=A.newerStore(),
 		pin=pinPlan(db),
 	}
 end
@@ -84,12 +85,12 @@ function A.resetLine(before)
 end
 
 local function factory(db,schema)
-	local pruneLog=db.pruneLog
+	local pruneLog,lossLog=db.pruneLog,db.lossLog
 	local characters=db.characters
 	for key in pairs(db)do
 		db[key]=nil
 	end
-	db.pruneLog=pruneLog
+	db.pruneLog,db.lossLog=pruneLog,lossLog
 	db.characters=characters
 
 	db.schema=type(schema)=="number"and schema or A.schema
@@ -145,6 +146,11 @@ function A.applyReset()
 		return nil,A.refusalText("sandbox"),"sandbox"
 	end
 
+	if A.newerStore()then
+		A.trace("reset",{state="refused",reason="newer-store"},"data")
+		return nil,A.refusalText("newer-store"),"newer-store"
+	end
+
 	local before=A.resetPreview()
 	if not before then
 		A.trace("reset",{state="refused",reason="no-database"},"data")
@@ -184,6 +190,7 @@ function A.applyReset()
 
 	local storedBefore=#db.matches
 	factory(db,db.schema)
+	A.answerLoss("reset")
 
 	local pruned,pruneError=pcall(A.notePrune,"reset",storedBefore)
 	if not pruned then
@@ -237,6 +244,10 @@ function A.openResetConfirm()
 	end
 	if before.sandboxed then
 		say(A.refusalText("sandbox"))
+		return false,said
+	end
+	if before.newerStore then
+		say(A.refusalText("newer-store"))
 		return false,said
 	end
 

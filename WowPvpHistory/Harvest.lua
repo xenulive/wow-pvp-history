@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -569,7 +569,10 @@ local function endSandboxForMatch()
 	end
 end
 
+local settled=setmetatable({},{__mode="k"})
+
 local function release(record)
+	settled[record]=true
 	local db=A.db()
 	if db and db.active==record then
 		db.active=nil
@@ -625,6 +628,22 @@ local function readTeams()
 	return any and teams or nil,reasons
 end
 
+local function clearInFlight(record)
+	local scheduler,completedPrecise=record.harvestSource,record.completedPrecise
+	record.harvesting=nil
+	record.state=nil
+	record.harvestSource=nil
+	record.surface=nil
+	record.openRated=nil
+	record.openMap=nil
+	record.liveFormat=nil
+	record.liveFormatState=nil
+	record.completedPrecise=nil
+	record.winnerReadAt=nil
+	record.fallback=nil
+	return scheduler,completedPrecise
+end
+
 local function store(record,participants,kept,rows,attempt,readSeconds,readAt,stash,superseded,
 	announce)
 	endSandboxForMatch()
@@ -636,7 +655,7 @@ local function store(record,participants,kept,rows,attempt,readSeconds,readAt,st
 	local latched=type(record.surface)=="table"and record.surface or nil
 	local live
 	if not superseded then
-		live=A.readMatchSurface()
+		live=A.attempt("harvest.surface",A.readMatchSurface)
 	end
 	local surface,source
 	if latched then
@@ -692,17 +711,17 @@ local function store(record,participants,kept,rows,attempt,readSeconds,readAt,st
 
 	local map=stash and stash.map
 	if map==nil and not superseded then
-		map=readMap()
+		map=A.attempt("harvest.map",readMap)
 	end
 	if map then
 		record.map=map
 	end
 
-	if live and A.put(record,"winnerFaction",A.readMatchWinner())then
+	if live and A.put(record,"winnerFaction",A.attempt("harvest.winner",A.readMatchWinner))then
 		record.winnerReadAt=sinceComplete(record)
 	end
 	if record.selfFaction==nil and not superseded then
-		A.put(record,"selfFaction",A.selfFaction())
+		A.put(record,"selfFaction",A.attempt("harvest.side",A.selfFaction))
 	end
 
 	local teamReasons=nil
@@ -742,7 +761,7 @@ local function store(record,participants,kept,rows,attempt,readSeconds,readAt,st
 	local withheld=false
 	if record.rated==true and(result=="win"or result=="loss")and type(own)=="table"
 		and type(own.ratingChange)=="number"and own.ratingChange~=0
-		and not A.ladderSilent(own)
+		and not A.attempt("harvest.ladder",A.ladderSilent,own)
 		and(own.ratingChange>0)~=(result=="win")
 	then
 		record.result=nil
@@ -751,11 +770,11 @@ local function store(record,participants,kept,rows,attempt,readSeconds,readAt,st
 
 	local columns=stash and stash.columns
 	if columns==nil and not superseded then
-		columns=readColumns()
+		columns=A.attempt("harvest.columns",readColumns)
 	end
 	if columns then
 		record.columns=columns
-		A.forgetRoundOutcomes(record)
+		A.attempt("harvest.round-cache",A.forgetRoundOutcomes,record)
 	end
 
 	if type(roundCount)=="number"then
@@ -772,10 +791,10 @@ local function store(record,participants,kept,rows,attempt,readSeconds,readAt,st
 		record.duration=record.completedEpoch-record.openedEpoch
 	end
 
-	local version,build=GetBuildInfo()
+	local version,build=A.attempt("harvest.build",GetBuildInfo)
 	local restriction
 	if not superseded then
-		restriction=A.pvpRestriction()
+		restriction=A.attempt("harvest.restriction",A.pvpRestriction)
 	end
 	record.harvest={
 		attempts=attempt,
@@ -790,20 +809,6 @@ local function store(record,participants,kept,rows,attempt,readSeconds,readAt,st
 		build=build,
 	}
 
-	record.harvesting=nil
-	record.state=nil
-	local scheduler=record.harvestSource
-	record.harvestSource=nil
-	record.surface=nil
-	record.openRated=nil
-	record.openMap=nil
-	record.liveFormat=nil
-	record.liveFormatState=nil
-	local completedPrecise=record.completedPrecise
-	record.completedPrecise=nil
-	record.winnerReadAt=nil
-	record.fallback=nil
-
 	if source=="absent"then
 		local bots,roster=0,0
 		for guid in pairs(record.participants or{})do
@@ -814,6 +819,7 @@ local function store(record,participants,kept,rows,attempt,readSeconds,readAt,st
 		end
 
 		if bots>0 then
+			clearInFlight(record)
 			A.drop("bot-roster",A.dropContext(record,{
 				map=record.map and record.map.name,
 				instanceType=record.map and record.map.instanceType,
@@ -844,9 +850,12 @@ local function store(record,participants,kept,rows,attempt,readSeconds,readAt,st
 	end
 	record.talents=talents
 
-	record.id=db.nextMatchId
-	db.nextMatchId=db.nextMatchId+1
+	local id=db.nextMatchId
+	local nextId=id+1
+	local scheduler,completedPrecise=clearInFlight(record)
 	db.matches[#db.matches+1]=record
+	record.id=id
+	db.nextMatchId=nextId
 	if announce then
 		local announced,announceError=pcall(A.say,announce)
 		if not announced then
@@ -1020,7 +1029,7 @@ local function store(record,participants,kept,rows,attempt,readSeconds,readAt,st
 	return true
 end
 
-function A.storeFallback(record,attempt,superseded)
+function A.storeFallback(record,attempt,superseded,threw)
 	local fallback=record.fallback
 	if not(type(fallback)=="table"and type(fallback.kept)=="number"and fallback.kept>0)then
 		return false,false
@@ -1029,6 +1038,8 @@ function A.storeFallback(record,attempt,superseded)
 	local why=("scoreboard gone after %s"):format(attempt and(attempt.." attempts")or"no scheduled read")
 	if superseded then
 		why="a new match opened before the scoreboard was read"
+	elseif threw then
+		why=("the scoreboard read failed %d times"):format(attempt)
 	end
 	local announce=("%s, storing the roster read at %s: %d rows")
 		:format(why,
@@ -1197,6 +1208,39 @@ function A.matchInFlight(db)
 	return(type(db)=="table"and db.active~=nil)or A.harvestsPending()>0
 end
 
+local threwSaid=setmetatable({},{__mode="k"})
+
+local function rungThrew(record,attempt,err)
+	A.noteError(err,"harvest")
+	if settled[record]then
+		return
+	end
+
+	local more=attempt<MAX_ATTEMPTS
+	if more then
+		A.scheduleHarvest(record,attempt+1)
+	end
+	if not threwSaid[record]then
+		threwSaid[record]=true
+		A.attempt("harvest.say",A.say,("reading the scoreboard failed on attempt %d%s: %s")
+			:format(attempt,more and", trying again"or"",tostring(err)))
+	end
+	if more then
+		return
+	end
+
+	local db=A.db()
+	local superseded=db~=nil and db.active~=record
+	local stored,refused=A.attempt("harvest.stash",A.storeFallback,record,attempt,superseded,true)
+	if stored or refused or settled[record]then
+		return
+	end
+	A.drop("harvest-threw",A.dropContext(record,{attempts=attempt}))
+	release(record)
+	A.attempt("harvest.say",A.say,("match not recorded: the scoreboard read failed %d times")
+		:format(attempt))
+end
+
 function A.scheduleHarvest(record,attempt)
 	attempt=attempt or 1
 
@@ -1218,13 +1262,7 @@ function A.scheduleHarvest(record,attempt)
 		pendingReads[record]=left>0 and left or nil
 		local ok,err=pcall(runHarvest,record,attempt)
 		if not ok then
-			local db=A.db()
-			A.drop("harvest-threw",A.dropContext(record,{attempts=attempt}))
-			if db then
-				A.noteError(err,"harvest")
-			end
-			release(record)
-			A.say("harvest failed on attempt "..tostring(attempt)..": "..tostring(err))
+			rungThrew(record,attempt,err)
 		end
 	end)
 end

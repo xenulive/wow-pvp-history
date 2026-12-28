@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -43,6 +43,7 @@ local FIELDS={
 	"duplicate",
 	"keptIn",
 	"skipped",
+	"added","behind",
 	"charsKept","charsTaken","charsBoth",
 	"attempt","off",
 	"format","rated","bracket","source","reason","id","n","build","version",
@@ -149,6 +150,7 @@ local FIELDS={
 	"entries","text","saved",
 	"route","to","via","mode","choices","tally","summary","page","options",
 	"windows",
+	"listEntries",
 	"frame1","frame2","frame3","summaryCached","windowsSkipped","stylesSkipped","stylesApplied",
 	"filters","region","view","foot","size","unbracketed","tallyCached",
 	"hero",
@@ -157,7 +159,7 @@ local FIELDS={
 	"groundShown",
 	"check","bottom","top",
 	"header","pairs","noteLine","tagLine","lastSeen",
-	"terms","excluding","scoped",
+	"terms","excluding","scoped","typedLetters",
 	"filter","choice",
 	"drew","withdrawn",
 	"tiers",
@@ -300,6 +302,7 @@ local FIELDS={
 	"pairTally","partnerTally",
 	"rest",
 	"headRole",
+	"setting",
 	"round","mates",
 	"binding","flagged",
 	"pair",
@@ -341,6 +344,7 @@ local FIELDS={
 	"present",
 	"help",
 	"tonight",
+	"sessionDay","lastDay",
 	"secondFormat","secondRecords",
 	"renumbered",
 	"cut",
@@ -354,6 +358,9 @@ local FIELDS={
 	"hostRoom",
 	"realmLeft",
 	"nameplateShowSelf","statusTextDisplay","statusText","taintLog",
+	"peer","call",
+	"host","members",
+	"windowShown","gameMenuShown","nextWidth","nextHeight","inside","covered",
 }
 
 function A.debugFields()
@@ -378,7 +385,7 @@ end
 
 typed("number",{
 	"alpha","level","gripX","gripY","pillRoom",
-	"restriction","rounds","rows","kept","duplicate","skipped","charsKept","charsTaken","charsBoth","attempt","off","bracket","n","season",
+	"restriction","rounds","rows","kept","duplicate","skipped","added","behind","charsKept","charsTaken","charsBoth","attempt","off","bracket","n","season",
 	"arena","winner","winnerOdd","out","from","gap","mmr","noRow","rowThrew","noGuid","secretGuid",
 	"left","seg","total","strip","plot","reading","lines","creditLines","players","notes","incomplete",
 	"drops","stored","shown","tagLines","tagCut","noteMarks","readAgainst","readWith",
@@ -394,7 +401,7 @@ typed("number",{
 	"opacity","regen","choices","tally","summary","page","options","frame1","frame2",
 	"frame3","windowsSkipped","stylesSkipped","stylesApplied","filters","region","view","foot",
 	"size","unbracketed","hero","losses","duels","resolved","nameOnly","leftEarly","unset",
-	"others","bars","lost","bottom","top","pairs","terms","excluding","scoped","tiers",
+	"others","bars","lost","bottom","top","pairs","terms","excluding","scoped","typedLetters","tiers",
 	"moved","roundsDropped","resultDropped","resultSetAside","cellsDropped","fixtureDropped","unplaced",
 	"sections","ratedPlayers","unratedPlayers","attitudeRatedPlayers","attitudeUnratedPlayers","rounded","breaks","stripRoom","headRoom","headNeed","namesRows","delta","offset","landed",
 	"firstAfter","content","extent","snapTo","wheelN","d","tries","measured","drawnWidth",
@@ -446,7 +453,7 @@ typed("string",{
 	"mark","chatEvent","art","gripSeat","loadSystem",
 	"action","rowKeys","hiddenRows","fit","sameRows","tab","foldedRows",
 	"reason0","reason1","formFrom","rowKind","chipFill","chipEdge","placedFrom",
-	"metSide","headForm","selfClass","headRole",
+	"metSide","headForm","selfClass","headRole","setting",
 	"mmrLine","readingKeys","pick","path","fell","averages","averagesDropped",
 })
 typed("boolean",{
@@ -476,6 +483,9 @@ typed("boolean string",{"outcome"})
 typed("number",{"rest"})
 typed("number",{"round","mates"})
 typed("string",{"binding"})
+typed("string",{"peer","call"})
+typed("string",{"host"})
+typed("number",{"members"})
 typed("number",{"flagged"})
 typed("string",{"pair"})
 typed("boolean",{"largeText","dense"})
@@ -508,10 +518,10 @@ typed("number",{"milestones","medalBattlegrounds"})
 typed("string",{"medals","medalTies"})
 typed("string",{"goal","weekRated"})
 typed("number",{"weekStart"})
-typed("number",{"stripCells","followSet","detailFigures","seasonPace","seasonFigures","medalTally"})
+typed("number",{"stripCells","listEntries","followSet","detailFigures","seasonPace","seasonFigures","medalTally"})
 typed("string",{"cardFold","graphFoldBy","recommended","active"})
 typed("boolean",{"present"})
-typed("string",{"tonight","secondFormat","secondRecords"})
+typed("string",{"tonight","sessionDay","lastDay","secondFormat","secondRecords"})
 typed("string",{"killLine","realmRules","rulesAbsent","rulesThrew","recap"})
 typed("number",{"renumbered","cut","headTop","titleBottom","keyWidth","keyCut","gridCut","over","heightRoom"})
 typed("boolean",{"readScroll"})
@@ -531,6 +541,8 @@ typed("number",{"rankPoints","rankThreshold","weekHighest","weekHighestPoints","
 typed("number string",{"rank"})
 typed("boolean",{"weeklyCapped"})
 typed("string",{"honorCut"})
+typed("boolean",{"windowShown","gameMenuShown","inside","covered"})
+typed("number",{"nextWidth","nextHeight"})
 
 function A.debugFieldType(key)
 	local set=FIELD_TYPES[key]
@@ -581,14 +593,21 @@ local function forget(category)
 	memo[category]=nil
 end
 
-local function signature(entry)
+local KNOWN={}
+for i=1,#FIELDS do
+	KNOWN[FIELDS[i]]=i
+end
+
+local function inPlace(a,b)
+	return KNOWN[a]<KNOWN[b]
+end
+
+local function signature(entry,keys)
+	table.sort(keys,inPlace)
 	local parts={tostring(entry.ev)}
-	for i=1,#FIELDS do
-		local key=FIELDS[i]
-		local value=entry[key]
-		if value~=nil then
-			parts[#parts+1]=key.."\1"..type(value).."\1"..tostring(value)
-		end
+	for i=1,#keys do
+		local value=entry[keys[i]]
+		parts[i+1]=keys[i].."\1"..type(value).."\1"..tostring(value)
 	end
 	return table.concat(parts,"\2")
 end
@@ -838,13 +857,17 @@ local function errorText(value)
 	return text
 end
 
-local function same(last,entry)
+local function same(last,entry,keys)
 	if last.ev~=entry.ev then
 		return false
 	end
-	for i=1,#FIELDS do
-		local key=FIELDS[i]
-		if last[key]~=entry[key]then
+	for i=1,#keys do
+		if last[keys[i]]~=entry[keys[i]]then
+			return false
+		end
+	end
+	for key in pairs(last)do
+		if KNOWN[key]and entry[key]==nil then
 			return false
 		end
 	end
@@ -889,16 +912,13 @@ function A.trace(ev,fields,cat)
 			entry.at=at
 		end
 
+		local keys={}
 		if type(fields)=="table"then
-			for i=1,#FIELDS do
-				local key=FIELDS[i]
+			for key,value in pairs(fields)do
 				local kept
 				if key=="err"then
-					if fields.err~=nil then
-						kept=errorText(fields.err)
-					end
-				else
-					local value=fields[key]
+					kept=errorText(value)
+				elseif KNOWN[key]then
 					local kind=type(value)
 					local kinds=FIELD_TYPES[key]
 					if kinds~=nil and(kind=="number"or kind=="boolean"or kind=="string")
@@ -910,6 +930,7 @@ function A.trace(ev,fields,cat)
 				end
 				if kept~=nil then
 					entry[key]=kept
+					keys[#keys+1]=key
 				end
 			end
 		end
@@ -918,7 +939,7 @@ function A.trace(ev,fields,cat)
 		local list=ring.current
 
 		local last=list[#list]
-		if type(last)=="table"and same(last,entry)then
+		if type(last)=="table"and same(last,entry,keys)then
 			held.seq=held.seq-1
 			last.rep=(tonumber(last.rep)or 1)+1
 			last.lastAt=entry.at
@@ -931,7 +952,7 @@ function A.trace(ev,fields,cat)
 			memo[category]=seen
 		end
 
-		local key=signature(entry)
+		local key=signature(entry,keys)
 		local stands=seen[key]
 		if stands and list[stands.index]~=stands.entry then
 			stands=nil

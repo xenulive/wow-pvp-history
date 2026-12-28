@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -1127,7 +1127,9 @@ local function buildToolbar(frame)
 		local ok,text=pcall(self.GetText,self)
 		searchText=(ok and type(text)=="string"and text~="")and text or nil
 		requestedGuid=nil
-		A.refreshNotes(true)
+		A.afterTyping("notes-search",A.SEARCH_PAINT,function()
+			A.refreshNotes(true)
+		end)
 	end)
 	frame.searchBox:SetScript("OnEscapePressed",function(self)
 		pcall(self.ClearFocus,self)
@@ -1573,6 +1575,7 @@ if type(A.registerWindowKind)=="function"then
 		authored=A.notesWindowFloor,
 		floor=A.notesWindowFloor,
 		shares="matches",
+		keepsPlace=true,
 	})
 end
 
@@ -2256,6 +2259,7 @@ function A.refreshNotes(searchOnly)
 	if not shown then
 		return false
 	end
+	A.afterTyping("notes-search")
 
 	local rows,selected,view=listRows(index)
 	lastRows=view.shown

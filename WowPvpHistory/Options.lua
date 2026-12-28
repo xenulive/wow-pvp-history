@@ -1,890 +1,619 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
 -- License: MIT, see LICENSE
 local _,A=...
 
-local CATEGORY_NAME=A.displayName()
-
-local VARIABLES={}
-
-local function declare(name)
-	VARIABLES[#VARIABLES+1]=name
-	return name
+function A.optionsOutcome(lines,refused)
+	local said={}
+	for _,held in ipairs(type(lines)=="table"and lines or{})do
+		local line=tostring(held)
+		if line~=""then
+			line=line:sub(1,1):upper()..line:sub(2)
+			said[#said+1]=line:match("[%.%?!]$")and line or line.."."
+		end
+	end
+	A.settingsOutcome(table.concat(said," "),refused==true)
 end
 
-local ALERTS_VARIABLE=declare("WOWPVPHISTORY_ALERTS")
-local POST_GAME_VARIABLE=declare("WOWPVPHISTORY_POST_GAME")
-local OPEN_AFTER_MATCH_VARIABLE=declare("WOWPVPHISTORY_OPEN_AFTER_MATCH")
-local TOAST_VARIABLE=declare("WOWPVPHISTORY_TOAST")
-local TOAST_SECONDS_VARIABLE=declare("WOWPVPHISTORY_TOAST_SECONDS")
-local LOSS_NUDGE_VARIABLE=declare("WOWPVPHISTORY_LOSS_NUDGE")
-local CHAT_WINDOW_VARIABLE=declare("WOWPVPHISTORY_CHAT_WINDOW")
-local WEEK_RECAP_VARIABLE=declare("WOWPVPHISTORY_WEEK_RECAP")
-local CONTEXT_MENU_VARIABLE=declare("WOWPVPHISTORY_CONTEXT_MENU")
-local GROUP_NOTES_VARIABLE=declare("WOWPVPHISTORY_GROUP_NOTES")
-local ANNOUNCE_VARIABLE=declare("WOWPVPHISTORY_ANNOUNCE")
-local ANNOUNCE_TIME_VARIABLE=declare("WOWPVPHISTORY_ANNOUNCE_TIME")
-local ANNOUNCE_SIZE_VARIABLE=declare("WOWPVPHISTORY_ANNOUNCE_SIZE")
-local ANNOUNCE_OPACITY_VARIABLE=declare("WOWPVPHISTORY_ANNOUNCE_OPACITY")
-local ANNOUNCE_COMP_VARIABLE=declare("WOWPVPHISTORY_ANNOUNCE_COMP")
-local ANNOUNCE_REMATCH_VARIABLE=declare("WOWPVPHISTORY_ANNOUNCE_REMATCH")
-local WINDOW_SCALE_VARIABLE=declare("WOWPVPHISTORY_WINDOW_SCALE")
-local OVERLAY_VARIABLE=declare("WOWPVPHISTORY_OVERLAY")
-local TOOLTIP_VARIABLE=declare("WOWPVPHISTORY_TOOLTIP")
-local MINIMAP_VARIABLE=declare("WOWPVPHISTORY_MINIMAP_BUTTON")
-local DUELS_VARIABLE=declare("WOWPVPHISTORY_DUELS")
-local REMEMBER_TAB_VARIABLE=declare("WOWPVPHISTORY_REMEMBER_TAB")
-local REMEMBER_FILTERS_VARIABLE=declare("WOWPVPHISTORY_REMEMBER_FILTERS")
-local CLOSE_WITH_MAIN_VARIABLE=declare("WOWPVPHISTORY_CLOSE_WITH_MAIN")
-local THEME_VARIABLE=declare("WOWPVPHISTORY_THEME")
-local RESULT_PAIR_VARIABLE=declare("WOWPVPHISTORY_RESULT_PAIR")
-local DRAWING={
-	realms={variable=declare("WOWPVPHISTORY_REALMS"),default=true},
-	clock={variable=declare("WOWPVPHISTORY_CLOCK"),default="game"},
-}
-local LOOK_VARIABLES={
-	largeText=declare("WOWPVPHISTORY_LARGE_TEXT"),
-	denseRows=declare("WOWPVPHISTORY_DENSE_ROWS"),
-}
-local LOGIN_LINE_VARIABLE=declare("WOWPVPHISTORY_LOGIN_LINE")
-local HOLD_VARIABLE=declare("WOWPVPHISTORY_HOLD")
-local FINDER_VARIABLE=declare("WOWPVPHISTORY_FINDER")
-local FINDER_DOCK_VARIABLE=declare("WOWPVPHISTORY_FINDER_DOCK")
-local SIGHT_VARIABLE=declare("WOWPVPHISTORY_SIGHT")
-local RIVALS_VARIABLE=declare("WOWPVPHISTORY_RIVALS")
-local CHAT_MARK_VARIABLE=declare("WOWPVPHISTORY_CHAT_MARK")
-local TALLY_VARIABLE=declare("WOWPVPHISTORY_TALLY")
-local WORLD_VARIABLE=declare("WOWPVPHISTORY_WORLD")
-local KILL_LINE={variable=declare("WOWPVPHISTORY_KILL_LINE"),default=true}
-local RECORD_CHARACTER_VARIABLE=declare("WOWPVPHISTORY_RECORD_CHARACTER")
-local MMR_LINE_VARIABLE=declare("WOWPVPHISTORY_MMR_LINE")
-local SOUND_VARIABLES={
-	badArrival=declare("WOWPVPHISTORY_SOUND_BAD"),
-	newBest=declare("WOWPVPHISTORY_SOUND_BEST"),
-	saved=declare("WOWPVPHISTORY_SOUND_SAVED"),
-}
-local SOUND_DEFAULT=false
-
-local ALERTS_DEFAULT=true
-local POST_GAME_DEFAULT=true
-local OPEN_AFTER_MATCH_DEFAULT=true
-local TOAST_DEFAULT=true
-local LOSS_NUDGE_DEFAULT="off"
-local CHAT_WINDOW_DEFAULT="main"
-local CONTEXT_MENU_DEFAULT=true
-local GROUP_NOTES_DEFAULT=true
-local ANNOUNCE_DEFAULT=true
-local ANNOUNCE_COMP_DEFAULT=true
-local ANNOUNCE_REMATCH_DEFAULT=true
-local OVERLAY_DEFAULT=false
-local TOOLTIP_DEFAULT=true
-local MINIMAP_DEFAULT=true
-local DUELS_DEFAULT=true
-local REMEMBER_TAB_DEFAULT=true
-local REMEMBER_FILTERS_DEFAULT=true
-local CLOSE_WITH_MAIN_DEFAULT=true
-local LOGIN_LINE_DEFAULT=true
-local HOLD_DEFAULT=true
-local FINDER_DEFAULT=true
-local FINDER_DOCK_DEFAULT=true
-local SIGHT_DEFAULT=true
-local CHAT_MARK_DEFAULT=true
-local TALLY_DEFAULT=true
-local WORLD_DEFAULT=true
-local RECORD_CHARACTER_DEFAULT=true
-local MMR_LINE_DEFAULT=true
-
-local THEME_DEFAULT="blizzard"
-local RESULT_PAIR_DEFAULT="green"
-local attempted=false
-local registered=false
-
-local function surface()
-	if type(Settings)~="table"then
-		return nil
+local function flow(name)
+	return function()
+		local ok,lines=A[name]()
+		A.optionsOutcome(lines,not ok)
+		return ok and true or false
 	end
-
-	local s=Settings
-	if type(s.RegisterVerticalLayoutCategory)~="function"
-		or type(s.RegisterProxySetting)~="function"
-		or type(s.CreateCheckbox)~="function"
-		or type(s.RegisterAddOnCategory)~="function"
-		or type(s.VarType)~="table"
-		or type(s.VarType.Boolean)~="string"
-		or type(s.VarType.String)~="string"then
-		return nil
-	end
-
-	if type(s.CreateControlTextContainer)~="function"
-		or(type(s.CreateDropdown)~="function"and type(s.CreateDropDown)~="function")then
-		return nil
-	end
-
-	return s
 end
 
-local function traceSetting(name,getter)
-	local ok,value=pcall(getter)
-	A.trace("setting",{
-		source=name,
-		state=ok and tostring(value)or"unreadable",
-	},"data")
+local function preview(toggle,shown,ended)
+	return function()
+		local toggled=A[toggle]()
+		A.optionsOutcome({toggled=="shown"and shown or toggled=="ended"and ended
+			or"the preview could not be drawn on this client"},not toggled)
+		return toggled~=false
+	end
 end
 
-local function notify(variable)
-	if A.refreshOptionsWindow then
-		pcall(A.refreshOptionsWindow)
+local function position(reset,said)
+	return function()
+		local ok=A[reset]()
+		A.optionsOutcome({ok and said or"no database, so the position could not be cleared"},not ok)
+		return ok and true or false
 	end
+end
 
-	local fn=type(Settings)=="table"and Settings.NotifyUpdate
-	if type(fn)~="function"then
+function A.minimapOffNote()
+	return"With the button off, /pvph show opens the history, as does the key under Key Bindings."
+end
+
+local function value(row,getter,setter,takesSource)
+	row.get=function()return A[getter]()end
+	row.set=function(wanted)
+		if takesSource then
+			A[setter](wanted,"panel")
+		else
+			A[setter](wanted)
+		end
+		return A[getter]()==wanted
+	end
+	return row
+end
+
+local function check(key,section,card,label,tooltip,getter,setter,more)
+	local row={key=key,section=section,card=card,label=label,tooltip=tooltip,kind="check",
+		default=true}
+	for field,held in pairs(more or{})do
+		row[field]=held
+	end
+	return value(row,getter,setter)
+end
+
+local function number(key,section,card,label,tooltip,getter,setter,range,more)
+	local min,max,step,default=A[range]()
+	local row={key=key,section=section,card=card,label=label,tooltip=tooltip,kind="number",
+		min=min,max=max,step=step,default=default}
+	for field,held in pairs(more or{})do
+		row[field]=held
+	end
+	return value(row,getter,setter)
+end
+
+local function action(key,section,card,label,tooltip,text,click,more)
+	local row={key=key,section=section,card=card,label=label,tooltip=tooltip,kind="action",
+		text=text,click=click}
+	for field,held in pairs(more or{})do
+		row[field]=held
+	end
+	return row
+end
+
+local AFTER,NOTES,SKILL,DATA="After a match","Notes and players","Skill and attitude","Data and backups"
+
+local function sound(key,section,kind,label,when)
+	local function play()
+		local played,reason=A.playCue(kind,nil,true)
+		if played then
+			A.optionsOutcome({("played %s"):format(A.soundCueText(kind))})
+			return true
+		elseif reason=="throttled"then
+			return true
+		end
+		A.optionsOutcome({reason=="muted"and"the game's sound is off or a cutscene is playing, so nothing played"
+			or reason=="no-call"and"the game did not take the sound, so nothing played"
+			or"this client has no such sound, so nothing played"},true)
 		return false
 	end
-	return(pcall(fn,variable))
+	return{
+		key=key,section=section,card="SOUNDS",label=label,kind="check",default=false,
+		tooltip=("Play %s sound when %s, on the game's sound effects channel."):format(A.soundCueText(kind),when),
+		get=function()return A.soundEnabled(kind)end,
+		set=function(on)return A.setSound(kind,on)end,
+		beside={text="Play",click=play},
+	}
 end
 
-local function notifyWindowOnly(name,getter)
-	traceSetting(name,getter)
-	if A.refreshOptionsWindow then
-		pcall(A.refreshOptionsWindow)
+local function goal(key,which,label,tooltip)
+	local min,max,step=A.goalRange()
+	return{
+		key=key,section=AFTER,card="GOAL",label=label,tooltip=tooltip,kind="number",tabOnly=true,
+		min=min,max=max,step=step,default=min,offAt=min,
+		get=function()
+			local played,won=A.goalSet()
+			return(which=="won"and won or which=="played"and played)or min
+		end,
+		set=function(wanted)
+			local _,won=A.goalSet()
+			if which=="played"and wanted>0 and won~=nil and wanted<won then
+				A.optionsOutcome({"the played figure cannot be below the won one"},true)
+				return false
+			end
+			local _,why=A.setGoal(which,wanted)
+			if why=="above-played"then
+				A.optionsOutcome({"the won figure cannot be above the played one"},true)
+				return false
+			end
+			return why~="out-of-range"
+		end,
+	}
+end
+
+local function template(slot)
+	return{
+		key="noteTemplate"..slot,section=NOTES,card="NOTE TEMPLATES",label=("Template %d"):format(slot),
+		tooltip="A phrase the chips beside a player's tags write into their note in one click. Enter saves it, and "
+			.."an emptied box clears it.",
+		kind="text",default="",
+		get=function()return A.noteTemplates()[slot]or""end,
+		set=function(text)
+			local stored,_,why,got,bound=A.setNoteTemplate(slot,text)
+			if stored then
+				A.optionsOutcome({("template %d %s"):format(slot,A.noteTemplates()[slot]and"set"or"is empty")})
+			elseif why=="too-long"then
+				A.optionsOutcome({("that template is %d bytes and the bound is %d bytes. Nothing written")
+					:format(got,bound)},true)
+			else
+				A.optionsOutcome({("%s, so the template could not be stored"):format(A.noteRefusalText(why))},true)
+			end
+			return stored
+		end,
+	}
+end
+
+local STEP_POSITIONS={"Worst","Low","Middle","High","Best"}
+
+local function word(scale,slot)
+	return{
+		key=("%sWord%d"):format(scale,slot),section=SKILL,card=scale:upper().." WORDS",
+		label=STEP_POSITIONS[slot],
+		tooltip=("The word this %s step is drawn as, in every window, menu and chat line. Enter saves it, and an "
+			.."emptied box goes back to the default. Stored ratings keep their step."):format(scale),
+		kind="text",default="",
+		get=function()return A.stepWord(scale,slot-3)end,
+		set=function(text)
+			local stored,_,why,got,bound=A.setStepWord(scale,slot,text)
+			if stored then
+				A.optionsOutcome({("%s step %d reads %s"):format(scale,slot,A.stepWord(scale,slot-3))})
+			elseif why=="too-long"then
+				A.optionsOutcome({("that word is %d bytes and the bound is %d bytes. Nothing written"):format(got,bound)},
+					true)
+			elseif why=="taken"then
+				A.optionsOutcome({("step %d already holds that word. Nothing written"):format(got)},true)
+			else
+				A.optionsOutcome({("%s, so the word could not be stored"):format(A.noteRefusalText(why))},true)
+			end
+			return stored
+		end,
+	}
+end
+
+local function drawnRows()
+	return{
+		{shared="minimapShown",card="MINIMAP AND LOGIN",
+			tooltip="Show the button that opens the match history window. "..A.minimapOffNote()},
+		{shared="minimapReset",card="MINIMAP AND LOGIN",
+			tooltip="Put the minimap button back at its default angle and show it."},
+		{shared="minimapGroup",card="MINIMAP AND LOGIN",
+			tooltip="Fold this button and those of the other addons built with the same button into one, which "
+				.."lists each addon when clicked. Applies while two or more of them are loaded, and they share "
+				.."the choice."},
+		value({shared="loginLine",card="MINIMAP AND LOGIN",default=true,
+			tooltip="Name the loaded version and the way in every time the addon loads, and say so when the "
+				.."stored history did not load or something threw."},"loginLineEnabled","setLoginLine"),
+		value({shared="chatWindow",card="MINIMAP AND LOGIN",default="main",
+			choices=function()return A.chatWindowChoices()end,
+			tooltip="The chat window PvPHistory's lines print in. A window closed later sends them back to the "
+				.."main chat. New chat window makes a PvPHistory tab and chooses it.",
+			beside={text="New chat window",click=function()
+				local made=A.makeChatTab()
+				if not made then
+					A.optionsOutcome({"no chat window could be opened: the client offers no timer"},true)
+				end
+				return made
+			end}},"chatWindowChoice","setChatWindowChoice"),
+		value({shared="rememberTab",card="WINDOWS",default=true,
+			tooltip="Open the match history on the format tab that was last selected, rather than on all "
+				.."formats."},"rememberTab","setRememberTab"),
+		value({shared="rememberFilters",card="WINDOWS",default=true,
+			tooltip=("Keep what you typed in the match list's search box and the %s, result and zone you ")
+				:format(A.specWord()).."picked when you log out or reload."},"rememberFilters","setRememberFilters"),
+		action("windowReset","General","WINDOWS","Window position and size",
+			"Put every PvPHistory window back at its normal size and place, and the match windows beside the match "
+				.."list.","Reset",function()
+				local lines=A.resetGeometryLines()
+				for i=1,#lines do
+					A.say(lines[i])
+				end
+				A.optionsOutcome(lines)
+			end),
+		action("announcementReset","General","WINDOWS","Place of every announcement",
+			"Put the roster banner, the round tally, the result card and the results bar back at their normal "
+				.."places.","Reset",function()
+				local lines=A.resetAnnouncementLines()
+				for i=1,#lines do
+					A.say(lines[i])
+				end
+				A.optionsOutcome(lines)
+			end,{tabOnly=true}),
+		check("closeWithMain","General","WINDOWS","Close every window together",
+			"When you close the main window, close every match window and player window too.",
+			"closeWithMainEnabled","setCloseWithMain"),
+
+		{shared="theme",card="APPEARANCE",
+			tooltip="The appearance of every window. Match the game keeps the client's frame art and colors. Dark "
+				.."panel is the addon's own flat dark window."},
+		{shared="windowScale",card="APPEARANCE",
+			tooltip="Draws every PvPHistory window larger or smaller, text included. The announcement has its own "
+				.."size."},
+		{shared="largeText",card="APPEARANCE",
+			tooltip="Draw the words and figures in the lists one size larger, with the windows kept the same size."},
+		{shared="denseRows",card="APPEARANCE",
+			tooltip="Draw the match list's rows two thirds as tall, so more matches show at once."},
+		value({shared="clock",card="APPEARANCE",default="game",choices=function()return A.clockChoices()end,
+			tooltip="How every time of day draws: as the game's own clock, 24-hour or 12-hour."},
+			"clockSetting","setClock",true),
+		value({key="resultPair",section="Appearance",card="APPEARANCE",kind="list",label="Win and loss colors",
+			default="green",choices=function()return A.resultPairChoices()end,
+			tooltip="The two colors every win and loss draws in. Blue and orange, and white and gray, read for the "
+				.."common red-green color blindness."},"resultPair","setResultPair",true),
+		check("mmrLine","Appearance","APPEARANCE","MMR line on the graph",
+			"Draw the gray matchmaking rating line under your rating on the Stats graph, wherever enough matches in "
+				.."a row recorded one.","mmrLineEnabled","setMmrLine"),
+		value({key="realms",section="Appearance",card="APPEARANCE",kind="check",label="Realm names",
+			default=true,
+			tooltip="Draw each player's realm beside the name in lists and chat lines. Off, a realm shows when you "
+				.."rest the pointer on the name, and in the player's own window."},"realmsShown","setRealms",true),
+	}
+end
+
+local function alertRows()
+	local GATES,NEEDS="AT THE GATES"," Needs Announce who you know at gates."
+	return{
+		check("alerts","Alerts","IN A GROUP","Group and match alerts",
+			"Print how many of a group's members, and of a finished match's participants, are already in the "
+				.."stored history.","alertsEnabled","setAlerts"),
+		check("announce","Alerts",GATES,"Announce who you know at gates",
+			"When a match's roster resolves or somebody the history holds joins your group, name who you have met "
+				.."or written about across the top of the screen.","announceEnabled","setAnnounce"),
+		number("announceTime","Alerts",GATES,"Announcement time",
+			"How long the announcement stays on screen, in seconds."..NEEDS,
+			"announceTime","stepAnnounceTime","announceTimeRange",{needs="announce",unit="sec"}),
+		number("announceSize","Alerts",GATES,"Announcement size",
+			"How large the announcement is drawn. Where its names would run past the edge of the screen, it draws "
+				.."smaller to fit."..NEEDS,"announceSize","setAnnounceSize","announceSizeRange",
+			{needs="announce",unit="%"}),
+		number("announceOpacity","Alerts",GATES,"Announcement opacity",
+			"How dark the panel behind the announcement's names is. At 0% the names are drawn alone over the game "
+				.."world."..NEEDS,"announceOpacity","setAnnounceOpacity","announceOpacityRange",
+			{needs="announce",unit="%"}),
+		value({key="announceShape",section="Alerts",card=GATES,kind="list",label="Layout",
+			tabOnly=true,needs="announce",default=A.announceShapeChoices()[1].value,
+			choices=function()return A.announceShapeChoices()end,
+			tooltip="Card lists each player you know on a row of their own, with your note. Headline names the "
+				.."players who matter on one line. Side by side and One column draw a strip of names."..NEEDS},
+			"announceShape","setAnnounceShape"),
+		number("announceCrowd","Alerts",GATES,"Headline above",
+			"With the card, a lobby holding more players you know than this is drawn as the headline. At 15 the "
+				.."card is always drawn."..NEEDS,"announceCrowd","setAnnounceCrowd","announceCrowdRange",
+			{needs="announce",tabOnly=true}),
+		action("announcePreview","Alerts",GATES,"Announcement preview",
+			"Draw an invented announcement at its widest and hold it there. Drag it to choose where the real one "
+				.."appears, and press this again or Escape to put it away; the position it was dragged to is kept.",
+			"Preview",preview("announcePreviewToggle",
+				"the announcement is drawn where it draws. Drag it, and Escape or this button puts it away",
+				"the preview is put away and the position it was dragged to is kept"),{needs="announce"}),
+		action("announceReset","Alerts",GATES,"Announcement position",
+			"Put the announcement back a sixth of the screen down."..NEEDS,"Reset",
+			position("resetAnnouncePosition","the announcement is back a sixth of the screen down"),
+			{needs="announce"}),
+		check("announceLocked","Alerts",GATES,"Lock the announcement",
+			"Keep the announcement where it is. Off, it can be dragged while this page is open and while a match "
+				.."draws it."..NEEDS,"announceLocked","setAnnounceLocked",{needs="announce",tabOnly=true}),
+		check("announceComp","Alerts",GATES,"Warn on a comp you lose to",
+			"At the gates, name the other team's classes and your record against them when you have lost at least as "
+				.."many games against those classes as you won, over five or more this season."..NEEDS,
+			"announceCompEnabled","setAnnounceComp",{needs="announce"}),
+		check("announceRematch","Alerts",GATES,"Name a team you met earlier",
+			"At the gates, say how long ago and how it went when two or more of the other team played you earlier in "
+				.."this sitting."..NEEDS,"announceRematchEnabled","setAnnounceRematch",{needs="announce"}),
+		check("tally","Alerts","IN A SOLO SHUFFLE","Round tally in Solo Shuffle",
+			"During a Solo Shuffle, draw a strip at the top of the screen with the round, each round won or lost, "
+				.."your record and the classes with you this round.","tallyEnabled","setTally"),
+		action("tallyReset","Alerts","IN A SOLO SHUFFLE","Round tally position",
+			"Put the round tally back at the top of the screen. Preview draws a sample to drag. Needs Round tally in "
+				.."Solo Shuffle.","Reset",position("resetTallyPosition","the round tally is back at the top of the screen"),
+			{needs="tally",tabOnly=true,beside={text="Preview",click=preview("tallyPreview",
+				"the round tally sample is drawn where the strip draws. This button puts it away",
+				"the round tally sample is put away")}}),
+		check("tallyLocked","Alerts","IN A SOLO SHUFFLE","Lock the round tally",
+			"Keep the round tally where it is. Off, it can be dragged while this page is open and during a match. "
+				.."Needs Round tally in Solo Shuffle.","tallyLocked","setTallyLocked",{needs="tally",tabOnly=true}),
+		check("killLine","Alerts","IN THE OPEN WORLD","Chat line after a world kill",
+			"After each player you kill in the open world, print their name, how many times you have killed them this "
+				.."outing and in all, and your record against them in matches.","killLineEnabled","setKillLine"),
+		sound("soundBad","Alerts","badArrival","Sound on a player rated worst",
+			"somebody at the worst skill or attitude joins your group or stands at the gates"),
+	}
+end
+
+local function afterRows()
+	local CARD,BAR="AFTER A MATCH","RESULTS ON SCREEN"
+	local nudgeMin,nudgeMax,nudgeStep=A.lossNudgeRange()
+	local NEEDS_CARD,NEEDS_BAR=" Needs Result card after a match."," Needs Recent results on screen."
+	return{
+		check("toast",AFTER,CARD,"Result card after a match",
+			"When you leave a match, raise a card with the result, the rating, any new best and the run of wins or "
+				.."losses for a few seconds. Click it to open the match.","toastEnabled","setToast"),
+		number("toastSeconds",AFTER,CARD,"Result card time",
+			"How long the result card stays on screen, in seconds."..NEEDS_CARD,"toastSeconds","stepToastSeconds",
+			"toastSecondsRange",{needs="toast",unit="sec"}),
+		action("toastReset",AFTER,CARD,"Result card position",
+			"Put the result card back a sixth of the screen down. Preview draws a sample to drag."..NEEDS_CARD,"Reset",
+			position("resetToastPosition","the result card is back a sixth of the screen down"),
+			{needs="toast",tabOnly=true,beside={text="Preview",click=preview("toastPreview",
+				"the result card sample is drawn where the card rises. Drag it, and this button puts it away",
+				"the result card sample is put away")}}),
+		check("toastLocked",AFTER,CARD,"Lock the result card",
+			"Keep the result card where it is. Off, it can be dragged while it is up."..NEEDS_CARD,
+			"toastLocked","setToastLocked",{needs="toast",tabOnly=true}),
+		check("openAfterMatch",AFTER,CARD,"Open the match after it ends",
+			"When you leave a match, open its window. It waits until you are out of combat.",
+			"openAfterMatchEnabled","setOpenAfterMatch"),
+		check("postGame",AFTER,CARD,"Chat after a match",
+			"After a match or a duel, print what was recorded, the rating change, any new personal best and a link "
+				.."that opens it. A line reporting a fault prints either way.","postGameEnabled","setPostGame"),
+		{
+			key="lossNudge",section=AFTER,card=CARD,label="Chat line on losses in a row",kind="number",
+			tooltip="After this many losses in a row in one format, print one more line saying so, once per run. Needs "
+				.."Chat after a match.",
+			needs="postGame",min=nudgeMin-1,max=nudgeMax,step=nudgeStep,offAt="off",default="off",
+			get=function()return A.lossNudge()or"off"end,
+			set=function(wanted)
+				if wanted=="off"then
+					return A.setLossNudge(nil)
+				end
+				return A.setLossNudge(wanted)
+			end,
+		},
+		check("weekRecap",AFTER,CARD,"Last week's recap at login",
+			"At the first login after the weekly reset, print what this character played the week before: rated and "
+				.."unrated matches, rating changes and World PvP outings.","weekRecapEnabled","setWeekRecap"),
+		check("overlayShown",AFTER,BAR,"Recent results on screen",
+			"Show a small bar of the newest results of the format last played, one cell per match. Drag it where it "
+				.."should sit, and click a cell to open its match.","overlayEnabled","setOverlay",{default=false}),
+		check("overlayTwo",AFTER,BAR,"Second format",
+			"When you played a second format today, draw its rating, today's change and its newest results on a second "
+				.."row under the first."..NEEDS_BAR,"overlayTwo","setOverlayTwo",{needs="overlayShown",tabOnly=true}),
+		number("overlayCount",AFTER,BAR,"Matches shown",
+			"How many of the newest results the bar shows, one cell per match."..NEEDS_BAR,"overlayCount",
+			"setOverlayCount","overlayCountRange",{needs="overlayShown",tabOnly=true}),
+		number("overlayOpacity",AFTER,BAR,"Background",
+			"How dark the bar's ground draws behind its cells."..NEEDS_BAR,"overlayOpacity","setOverlayOpacity",
+			"overlayOpacityRange",{needs="overlayShown",tabOnly=true,unit="%"}),
+		check("overlayCombat",AFTER,BAR,"Hide in combat",
+			"Take the bar down while you are in combat and put it back when combat ends."..NEEDS_BAR,"overlayCombat",
+			"setOverlayCombat",{needs="overlayShown",tabOnly=true}),
+		sound("soundBest",AFTER,"newBest","Sound on a new best","a match beats one of your bests"),
+		sound("soundSaved",AFTER,"saved","Sound when a match is saved","the match is saved"),
+		goal("goalPlayed","played","Rated matches to play",
+			"A number of rated matches to play this week, counted on the History strip and the minimap tooltip until "
+				.."the weekly reset."),
+		goal("goalWon","won","Of them to win","How many of this week's rated matches to win."),
+	}
+end
+
+local function noteRows()
+	local rows={
+		check("groupNotes",NOTES,"WHERE YOUR NOTES SHOW","Notes on who joins your group",
+			"With the group alert on, show what was written on who joined: the rating, the tags and the note for each "
+				.."group member who carries one. Needs Group and match alerts, under Alerts.",
+			"groupNotesEnabled","setGroupNotes"),
+		check("sight",NOTES,"ON NAMEPLATES","Mark noted players on sight",
+			"Outside a battleground or an arena, put a mark on the nameplate of people you have rated, tagged or "
+				.."written about, and name them once in chat when they appear.","sightEnabled","setSight"),
+		check("chatMark",NOTES,"IN CHAT","Mark noted players in chat",
+			"Outside a match, a dungeon or a raid, put a bar before the name of people you have rated, tagged or "
+				.."written about when they talk in chat, colored by their skill or attitude step.",
+			"chatMarkEnabled","setChatMark"),
+		check("rivals",NOTES,"ON NAMEPLATES","Mark rivals when they appear",
+			"Outside a battleground or an arena, mark the nameplate of a player you have met 3 or more times on the "
+				.."other side, name them once in chat, and add a line to their tooltip. "..A.RIVALS_NEEDS,
+			"rivalsEnabled","setRivals"),
+		check("tooltip",NOTES,"WHERE YOUR NOTES SHOW","Unit tooltip lines",
+			"Add the record against a player, the rating they were last seen at and whatever is written on them to "
+				.."their unit tooltip.","tooltipEnabled","setTooltip"),
+		check("contextMenu",NOTES,"WHERE YOUR NOTES SHOW","Right-click menu entry",
+			"Add an entry to the player right-click menu that writes a note and a rating without opening a window.",
+			"contextMenuEnabled","setContextMenu"),
+	}
+	for slot=1,A.NOTE_TEMPLATE_SLOTS do
+		rows[#rows+1]=template(slot)
 	end
-	return false
+	for _,scale in ipairs(A.SCALES)do
+		for slot=1,#STEP_POSITIONS do
+			rows[#rows+1]=word(scale,slot)
+		end
+	end
+	return rows
 end
 
-function A.notifyAlertsSetting()
-	traceSetting("alerts",A.alertsEnabled)
-	return notify(ALERTS_VARIABLE)
+local function storedRows()
+	local OUT,DIAGNOSTIC="OUT OF THE GAME","DIAGNOSTIC"
+	return{
+		value({shared="recorded",card="WHAT IS RECORDED",default=true,
+			tooltip="Record matches, duels and World PvP on the character you are logged in on. Off stops recording "
+				.."on this character alone, and what is stored stays shown."},"characterRecorded","setCharacterRecorded"),
+		check("duels","Recording","WHAT IS RECORDED","Record duels",
+			"Keep a completed duel as a record, with its opponent attached to the player index.",
+			"duelsEnabled","setDuels"),
+		check("world","Recording","WHAT IS RECORDED","Record World PvP",
+			"With War Mode on, or flagged for PvP on a realm with no War Mode, keep the kills and deaths of a stretch "
+				.."of open-world PvP as an outing. Turning it off ends an outing already open.","worldEnabled","setWorld"),
+		check("hold","Recording","WHAT IS RECORDED","Hold the exit after a match",
+			"Cover the leave button on the match results frame for a few seconds after a match ends, while the "
+				.."scoreboard is read, so a match left at the first opportunity is still recorded with its full roster.",
+			"holdEnabled","setHold"),
+		check("finder","Recording","GROUP FINDER","Season record by group finder",
+			"Show this character's record for the current season beside the group finder while its Player vs. Player "
+				.."tab is open.","finderEnabled","setFinder"),
+		check("finderDock","Recording","GROUP FINDER","Dock the season record",
+			"Keep the season record beside the group finder. When off, drag it anywhere on the screen. It shows there "
+				.."each time the Player vs. Player tab opens. Needs Season record by group finder.",
+			"finderDocked","setFinderDocked",{needs="finder"}),
+
+		action("exportHistory",DATA,OUT,"A text copy to keep or move",
+			"Open the whole history as one string, to copy out of the game as a backup.","Export",flow("openExport"),
+			{tabOnly=true}),
+		action("importHistory",DATA,OUT,"Bring in a text copy",
+			"Paste a history string back in, to restore it or to add what it holds.","Import",flow("openImport"),
+			{tabOnly=true}),
+		action("settingsString",DATA,OUT,"Your settings alone",
+			"Copy your settings as one string to share, or paste one in. Positions and window sizes stay out of it.",
+			"Paste",flow("openSettingsImport"),
+			{tabOnly=true,beside={text="Copy",click=flow("openSettingsExport")}}),
+		action("rebuildIndex",DATA,OUT,"Rebuild who you met",
+			"Rebuild the players list, the index of who you met, from the stored matches.",
+			"Rebuild the index",function()
+				local walked=A.rebuildIndex()
+				if not walked then
+					A.optionsOutcome({"no database. nothing was rebuilt"},true)
+					return false
+				end
+				local line=("rebuilt the player index from %d stored %s: %d players, %d encounters")
+					:format(walked.matches,walked.matches==1 and"match"or"matches",walked.players,walked.encounters)
+				A.say(line)
+				A.optionsOutcome({line})
+				return true
+			end,{tabOnly=true}),
+		check("debug",DATA,DIAGNOSTIC,"Debug ring",
+			"Record what the addon decided, per character, in a file that outlives the history.","debugEnabled",
+			"setDebug",{default=false,tabOnly=true}),
+		check("debugText",DATA,DIAGNOSTIC,"Debug detail on screen",
+			"Show the harvest reading, the decoded columns and the instance id on a match, and the byte shares on the "
+				.."storage readout. Needs Debug ring.","debugTextEnabled","setDebugText",
+			{default=false,needs="debug",tabOnly=true}),
+		action("store",DATA,DIAGNOSTIC,"Read the state of the store",
+			"Open the panel that lists what the store holds. A second click closes it. Needs Debug ring.","Open",
+			function()
+				local ok=A.toggleStoreWindow()
+				if not ok then
+					A.optionsOutcome({"the store panel could not be opened on this client"},true)
+				end
+				return ok
+			end,{needs="debug",tabOnly=true}),
+		action("ringCopy",DATA,DIAGNOSTIC,"The ring","Open the debug ring as text, to copy out of the game.","Copy",
+			flow("openDebugExport"),{tabOnly=true}),
+		action("erase",DATA,"ERASE","Erase everything stored",
+			"Erase the whole history: every stored match, the player index, the notes and the incomplete entries, and "
+				.."return the interface to its defaults. The confirm window says whether a copy is pinned first.",
+			"Erase",flow("openResetConfirm")),
+	}
 end
 
-function A.notifyPostGameSetting()
-	traceSetting("post-game",A.postGameEnabled)
-	return notify(POST_GAME_VARIABLE)
+local list={}
+for _,rows in ipairs({drawnRows(),alertRows(),afterRows(),noteRows(),storedRows()})do
+	for _,row in ipairs(rows)do
+		list[#list+1]=row
+	end
+end
+A.settingRows(list)
+
+local function traceSetting(name,getter)
+	local ok,held=pcall(getter)
+	A.trace("setting",{source=name,state=not ok and"unreadable"or held==nil and"off"or tostring(held)},"data")
 end
 
-function A.notifyKillLineSetting()
-	traceSetting("kill-line",A.killLineEnabled)
-	return notify(KILL_LINE.variable)
+local MOVED={
+	Alerts={"alerts","alertsEnabled","alerts"},
+	PostGame={"post-game","postGameEnabled","postGame"},
+	KillLine={"kill-line","killLineEnabled","killLine"},
+	OpenAfterMatch={"after-match","openAfterMatchEnabled","openAfterMatch"},
+	Toast={"toast","toastEnabled","toast"},
+	ToastSeconds={"toast-seconds","toastSeconds","toastSeconds"},
+	ToastLock={"toast-lock","toastLocked","toastLocked"},
+	ChatWindow={"chat-window","chatWindowChoice","chatWindow"},
+	LossNudge={"loss-nudge","lossNudge","lossNudge"},
+	WeekRecap={"week-recap","weekRecapEnabled","weekRecap"},
+	Tooltip={"tooltip","tooltipEnabled","tooltip"},
+	Sight={"sight","sightEnabled","sight"},
+	Rivals={"rivals","rivalsEnabled","rivals"},
+	ChatMark={"chat-mark","chatMarkEnabled","chatMark"},
+	GroupNotes={"group-notes","groupNotesEnabled","groupNotes"},
+	Announce={"announce","announceEnabled","announce"},
+	AnnounceComp={"announce-comp","announceCompEnabled","announceComp"},
+	AnnounceRematch={"announce-rematch","announceRematchEnabled","announceRematch"},
+	AnnounceTime={"announce-time","announceTime","announceTime"},
+	AnnounceSize={"announce-size","announceSize","announceSize"},
+	AnnounceOpacity={"announce-opacity","announceOpacity","announceOpacity"},
+	AnnounceShape={"announce-shape","announceShape","announceShape"},
+	AnnounceCrowd={"announce-crowd","announceCrowd","announceCrowd"},
+	AnnounceLock={"announce-lock","announceLocked","announceLocked"},
+	Overlay={"overlay","overlayEnabled","overlayShown"},
+	OverlayTwo={"overlay-two","overlayTwo","overlayTwo"},
+	OverlayCount={"overlay-count","overlayCount","overlayCount"},
+	OverlayOpacity={"overlay-opacity","overlayOpacity","overlayOpacity"},
+	OverlayCombat={"overlay-combat","overlayCombat","overlayCombat"},
+	Tally={"tally","tallyEnabled","tally"},
+	TallyLock={"tally-lock","tallyLocked","tallyLocked"},
+	ContextMenu={"context-menu","contextMenuEnabled","contextMenu"},
+	LoginLine={"login-line","loginLineEnabled","loginLine"},
+	Minimap={"minimap","minimapShown","minimapShown"},
+	MinimapGroup={"minimap-group","minimapGrouped","minimapGroup"},
+	Hold={"hold","holdEnabled","hold"},
+	MmrLine={"mmr-line","mmrLineEnabled","mmrLine"},
+	Duels={"duels","duelsEnabled","duels"},
+	World={"world","worldEnabled","world"},
+	CharacterRecorded={"record-character","characterRecorded","recorded"},
+	Pause={"pause","pausedUntil"},
+	Tab={"remember-tab","rememberTab","rememberTab"},
+	Filters={"remember-filters","rememberFilters","rememberFilters"},
+	CloseWithMain={"close-with","closeWithMainEnabled","closeWithMain"},
+	Finder={"finder","finderEnabled","finder"},
+	FinderDock={"finder-dock","finderDocked","finderDock"},
+	ResultPair={"result-pair","resultPair","resultPair"},
+	Realms={"realms","realmsShown","realms"},
+	Clock={"clock","clockSetting","clock"},
+	Theme={"theme","theme"},
+	LargeText={"large-text","largeText"},
+	DenseRows={"dense-rows","denseRows"},
+	WindowScale={"window-scale","windowScale"},
+}
+
+for name,held in pairs(MOVED)do
+	A["notify"..name.."Setting"]=function()
+		traceSetting(held[1],A[held[2]])
+		A.settingsMoved(held[3])
+	end
 end
 
-function A.notifyOpenAfterMatchSetting()
-	traceSetting("after-match",A.openAfterMatchEnabled)
-	return notify(OPEN_AFTER_MATCH_VARIABLE)
-end
-
-function A.notifyToastSetting()
-	traceSetting("toast",A.toastEnabled)
-	return notify(TOAST_VARIABLE)
-end
-
-function A.notifyToastSecondsSetting()
-	traceSetting("toast-seconds",A.toastSeconds)
-	return notify(TOAST_SECONDS_VARIABLE)
-end
-
-function A.notifyToastLockSetting()
-	return notifyWindowOnly("toast-lock",A.toastLocked)
-end
-
-function A.notifyChatWindowSetting()
-	traceSetting("chat-window",A.chatWindowChoice)
-	return notify(CHAT_WINDOW_VARIABLE)
-end
-
-function A.notifyLossNudgeSetting()
-	traceSetting("loss-nudge",A.lossNudgeChoice)
-	return notify(LOSS_NUDGE_VARIABLE)
-end
-
-function A.notifyWeekRecapSetting()
-	traceSetting("week-recap",A.weekRecapEnabled)
-	return notify(WEEK_RECAP_VARIABLE)
-end
+local SOUND_ROWS={badArrival="soundBad",newBest="soundBest",saved="soundSaved"}
 
 function A.notifySoundSetting(kind)
 	traceSetting("sound-"..tostring(kind),function()return A.soundEnabled(kind)end)
-	return notify(SOUND_VARIABLES[kind])
-end
-
-function A.notifyTooltipSetting()
-	traceSetting("tooltip",A.tooltipEnabled)
-	return notify(TOOLTIP_VARIABLE)
-end
-
-function A.notifySightSetting()
-	traceSetting("sight",A.sightEnabled)
-	return notify(SIGHT_VARIABLE)
-end
-
-function A.notifyRivalsSetting()
-	traceSetting("rivals",A.rivalsEnabled)
-	return notify(RIVALS_VARIABLE)
-end
-
-function A.addRivalsSettings(s,made,booleanType)
-	local rivals=s.RegisterProxySetting(made,RIVALS_VARIABLE,booleanType,
-		"Mark rivals when they appear",true,A.rivalsEnabled,A.setRivals)
-	s.CreateCheckbox(made,rivals,
-		"Outside a battleground or an arena, mark the nameplate of a player you have met 3 or more "
-		.."times on the other side, name them once in chat, and add a line to their tooltip. "
-		..A.RIVALS_NEEDS)
-end
-
-function A.notifyChatMarkSetting()
-	traceSetting("chat-mark",A.chatMarkEnabled)
-	return notify(CHAT_MARK_VARIABLE)
-end
-
-function A.notifyGroupNotesSetting()
-	traceSetting("group-notes",A.groupNotesEnabled)
-	return notify(GROUP_NOTES_VARIABLE)
-end
-
-function A.notifyAnnounceSetting()
-	traceSetting("announce",A.announceEnabled)
-	return notify(ANNOUNCE_VARIABLE)
-end
-
-function A.notifyAnnounceCompSetting()
-	traceSetting("announce-comp",A.announceCompEnabled)
-	return notify(ANNOUNCE_COMP_VARIABLE)
-end
-
-function A.notifyAnnounceRematchSetting()
-	traceSetting("announce-rematch",A.announceRematchEnabled)
-	return notify(ANNOUNCE_REMATCH_VARIABLE)
-end
-
-function A.notifyAnnounceTimeSetting()
-	traceSetting("announce-time",A.announceTime)
-	return notify(ANNOUNCE_TIME_VARIABLE)
-end
-
-function A.notifyWindowScaleSetting()
-	traceSetting("window-scale",A.windowScale)
-	return notify(WINDOW_SCALE_VARIABLE)
-end
-
-function A.notifyAnnounceSizeSetting()
-	traceSetting("announce-size",A.announceSize)
-	return notify(ANNOUNCE_SIZE_VARIABLE)
-end
-
-function A.notifyAnnounceOpacitySetting()
-	traceSetting("announce-opacity",A.announceOpacity)
-	return notify(ANNOUNCE_OPACITY_VARIABLE)
-end
-
-function A.notifyAnnounceShapeSetting()
-	return notifyWindowOnly("announce-shape",A.announceShape)
-end
-
-function A.notifyAnnounceCrowdSetting()
-	return notifyWindowOnly("announce-crowd",A.announceCrowd)
-end
-
-function A.notifyOverlayCountSetting()
-	return notifyWindowOnly("overlay-count",A.overlayCount)
+	A.settingsMoved(SOUND_ROWS[kind])
 end
 
 function A.notifyGoalSetting()
-	return notifyWindowOnly("goal",function()
+	traceSetting("goal",function()
 		local played,won=A.goalSet()
 		return("%s/%s"):format(played or"-",won or"-")
 	end)
 end
 
-function A.notifyOverlayOpacitySetting()
-	return notifyWindowOnly("overlay-opacity",A.overlayOpacity)
-end
-
-function A.notifyOverlayCombatSetting()
-	return notifyWindowOnly("overlay-combat",A.overlayCombat)
-end
-
-function A.notifyOverlaySetting()
-	traceSetting("overlay",A.overlayEnabled)
-	return notify(OVERLAY_VARIABLE)
-end
-
-function A.notifyTallySetting()
-	traceSetting("tally",A.tallyEnabled)
-	return notify(TALLY_VARIABLE)
-end
-
-function A.notifyTallyLockSetting()
-	return notifyWindowOnly("tally-lock",A.tallyLocked)
-end
-
-function A.notifyAnnounceLockSetting()
-	return notifyWindowOnly("announce-lock",A.announceLocked)
-end
-
-function A.notifyContextMenuSetting()
-	traceSetting("context-menu",A.contextMenuEnabled)
-	return notify(CONTEXT_MENU_VARIABLE)
-end
-
-function A.notifyLoginLineSetting()
-	traceSetting("login-line",A.loginLineEnabled)
-	return notify(LOGIN_LINE_VARIABLE)
-end
-
-function A.notifyMinimapSetting()
-	traceSetting("minimap",A.minimapShown)
-	return notify(MINIMAP_VARIABLE)
-end
-
-function A.notifyHoldSetting()
-	traceSetting("hold",A.holdEnabled)
-	return notify(HOLD_VARIABLE)
-end
-
-function A.notifyMmrLineSetting()
-	traceSetting("mmr-line",A.mmrLineEnabled)
-	return notify(MMR_LINE_VARIABLE)
-end
-
-function A.notifyDuelsSetting()
-	traceSetting("duels",A.duelsEnabled)
-	return notify(DUELS_VARIABLE)
-end
-
-function A.notifyWorldSetting()
-	traceSetting("world",A.worldEnabled)
-	return notify(WORLD_VARIABLE)
-end
-
-function A.notifyCharacterRecordedSetting()
-	traceSetting("record-character",function()return A.characterRecorded()end)
-	return notify(RECORD_CHARACTER_VARIABLE)
-end
-
-function A.notifyPauseSetting()
-	return notifyWindowOnly("pause",function()return A.pausedUntil()end)
-end
-
-function A.notifyOverlayTwoSetting()
-	return notifyWindowOnly("overlay-two",A.overlayTwo)
-end
-
-function A.notifyTabSetting()
-	traceSetting("remember-tab",A.rememberTab)
-	return notify(REMEMBER_TAB_VARIABLE)
-end
-
-function A.notifyFiltersSetting()
-	traceSetting("remember-filters",A.rememberFilters)
-	return notify(REMEMBER_FILTERS_VARIABLE)
-end
-
-function A.notifyCloseWithMainSetting()
-	traceSetting("close-with",A.closeWithMainEnabled)
-	return notify(CLOSE_WITH_MAIN_VARIABLE)
-end
-
-function A.notifyFinderSetting()
-	traceSetting("finder",A.finderEnabled)
-	return notify(FINDER_VARIABLE)
-end
-
-function A.notifyFinderDockSetting()
-	traceSetting("finder-dock",A.finderDocked)
-	return notify(FINDER_DOCK_VARIABLE)
-end
-
-function A.notifyThemeSetting()
-	traceSetting("theme",A.theme)
-	return notify(THEME_VARIABLE)
-end
-
-function A.notifyResultPairSetting()
-	traceSetting("result-pair",A.resultPair)
-	return notify(RESULT_PAIR_VARIABLE)
-end
-
-function A.notifyRealmsSetting()
-	traceSetting("realms",A.realmsShown)
-	return notify(DRAWING.realms.variable)
-end
-
-function A.notifyClockSetting()
-	traceSetting("clock",A.clockSetting)
-	return notify(DRAWING.clock.variable)
-end
-
-function A.notifyLargeTextSetting()
-	traceSetting("large-text",A.largeText)
-	return notify(LOOK_VARIABLES.largeText)
-end
-
-function A.notifyDenseRowsSetting()
-	traceSetting("dense-rows",A.denseRows)
-	return notify(LOOK_VARIABLES.denseRows)
-end
-
 function A.notifyEverySetting()
-	local fn=type(Settings)=="table"and Settings.NotifyUpdate or nil
-	local named=0
-	if type(fn)=="function"then
-		for i=1,#VARIABLES do
-			if pcall(fn,VARIABLES[i])then
-				named=named+1
-			end
-		end
-	end
-	A.trace("setting",{source="every",state=tostring(named)},"data")
-	return named
-end
-
-local function addResetButton(layout)
-	if type(layout)~="table"or type(layout.AddInitializer)~="function"then
-		return false
-	end
-	if type(CreateSettingsButtonInitializer)~="function"then
-		return false
-	end
-
-	if type(CreateSettingsListSectionHeaderInitializer)=="function"then
-		pcall(function()
-			layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Stored history"))
-		end)
-	end
-
-	local ok=pcall(function()
-		layout:AddInitializer(CreateSettingsButtonInitializer(
-			"Erase everything stored",
-			"Erase the history",
-			function()
-				A.openResetConfirm()
-			end,
-			"Erase every stored match, the player index, the notes and the incomplete entries, "
-			.."and return the interface to its defaults. The confirm window says whether a copy "
-			.."is pinned first.",
-			true))
-	end)
-
-	return ok
-end
-
-local function slider(s,made,variable,label,getter,setter,tooltip,range,unit)
-	if type(s.CreateSlider)~="function"or type(s.CreateSliderOptions)~="function"
-		or type(s.VarType.Number)~="string"or type(MinimalSliderWithSteppersMixin)~="table"
-		or type(MinimalSliderWithSteppersMixin.Label)~="table"
-	then
-		return
-	end
-	local min,max,step,default=range()
-	pcall(function()
-		local setting=s.RegisterProxySetting(made,variable,s.VarType.Number,
-			label,default,getter,setter)
-		local options=s.CreateSliderOptions(min,max,step)
-		options:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right,function(value)
-			return(unit or"%d%%"):format(math.floor((tonumber(value)or default)+0.5))
-		end)
-		s.CreateSlider(made,setting,options,tooltip)
-	end)
-end
-
-local function addAnnounceSliders(s,made)
-	slider(s,made,ANNOUNCE_TIME_VARIABLE,"Announcement time",
-		A.announceTime,A.setAnnounceTime,
-		"How long the announcement stays on screen, in seconds.",
-		A.announceTimeRange,"%d sec")
-
-	slider(s,made,ANNOUNCE_SIZE_VARIABLE,"Announcement size",
-		A.announceSize,A.setAnnounceSize,
-		"How large the announcement is drawn. Where its names would run past the edge of the "
-		.."screen, it draws smaller to fit.",
-		A.announceSizeRange)
-
-	slider(s,made,ANNOUNCE_OPACITY_VARIABLE,"Announcement opacity",
-		A.announceOpacity,A.setAnnounceOpacity,
-		"How dark the panel behind the announcement's names is. At 0% the names are drawn alone "
-		.."over the game world.",
-		A.announceOpacityRange)
-
-	slider(s,made,WINDOW_SCALE_VARIABLE,"Window scale",
-		A.windowScale,A.setWindowScale,
-		"Draws every PvPHistory window larger or smaller, text included. The announcement has its "
-		.."own size slider.",
-		A.windowScaleRange)
-end
-
-function A.addChatWindowSettings(s,made)
-	local chatWindow=s.RegisterProxySetting(made,CHAT_WINDOW_VARIABLE,s.VarType.String,
-		"Messages print in",CHAT_WINDOW_DEFAULT,A.chatWindowChoice,A.setChatWindowChoice)
-	local dropdown=s.CreateDropdown or s.CreateDropDown
-	dropdown(made,chatWindow,function()
-		local container=s.CreateControlTextContainer()
-		local choices=A.chatWindowChoices()
-		for i=1,#choices do
-			container:Add(choices[i].value,choices[i].label)
-		end
-		return container:GetData()
-	end,"The chat window PvPHistory's lines print in. A window closed later sends them back to the "
-		.."main chat.")
-end
-
-function A.addAfterMatchSettings(s,made,booleanType)
-	local toastSetting=s.RegisterProxySetting(made,TOAST_VARIABLE,booleanType,
-		"Result card after a match",TOAST_DEFAULT,A.toastEnabled,A.setToast)
-	s.CreateCheckbox(made,toastSetting,
-		"When you leave a match, raise a card with the result, the rating, any new best and the run "
-		.."of wins or losses for a few seconds. Click it to open the match.")
-	slider(s,made,TOAST_SECONDS_VARIABLE,"Result card time",
-		A.toastSeconds,A.setToastSeconds,
-		"How long the result card stays on screen, in seconds.",
-		A.toastSecondsRange,"%d sec")
-
-	local lossNudge=s.RegisterProxySetting(made,LOSS_NUDGE_VARIABLE,s.VarType.String,
-		"Say so after losses in a row",LOSS_NUDGE_DEFAULT,A.lossNudgeChoice,A.setLossNudgeChoice)
-	local dropdown=s.CreateDropdown or s.CreateDropDown
-	dropdown(made,lossNudge,function()
-		local container=s.CreateControlTextContainer()
-		container:Add("off","Off")
-		local min,max=A.lossNudgeRange()
-		for n=min,max do
-			container:Add(tostring(n),tostring(n))
-		end
-		return container:GetData()
-	end,"After this many losses in a row in one format, print one more line saying so, once per run.")
-
-	local weekRecap=s.RegisterProxySetting(made,WEEK_RECAP_VARIABLE,booleanType,
-		"Last week's recap at login",true,A.weekRecapEnabled,A.setWeekRecap)
-	s.CreateCheckbox(made,weekRecap,
-		"At the first login after the weekly reset, print what this character played the week before: "
-		.."rated and unrated matches, rating changes and World PvP outings.")
-end
-
-function A.registerMmrLineSetting(s,made,booleanType)
-	local mmrLine=s.RegisterProxySetting(made,MMR_LINE_VARIABLE,booleanType,
-		"MMR line on the graph",MMR_LINE_DEFAULT,A.mmrLineEnabled,A.setMmrLine)
-	s.CreateCheckbox(made,mmrLine,
-		"Draw the gray matchmaking rating line under your rating on the Stats graph, wherever "
-		.."enough matches in a row recorded one.")
-end
-
-function A.registerLookSettings(s,made,booleanType)
-	local largeText=s.RegisterProxySetting(made,LOOK_VARIABLES.largeText,booleanType,
-		"Large text",false,A.largeText,function(value)
-			A.setLargeText(value,"panel")
-		end)
-	s.CreateCheckbox(made,largeText,
-		"Draw the words and figures in the lists one size larger, with the windows kept the same size.")
-
-	local denseRows=s.RegisterProxySetting(made,LOOK_VARIABLES.denseRows,booleanType,
-		"Dense rows",false,A.denseRows,function(value)
-			A.setDenseRows(value,"panel")
-		end)
-	s.CreateCheckbox(made,denseRows,
-		"Draw the match list's rows two thirds as tall, so more matches show at once.")
-end
-
-function A.registerRecordingSettings(s,made,booleanType)
-	local world=s.RegisterProxySetting(made,WORLD_VARIABLE,booleanType,
-		"Record World PvP",WORLD_DEFAULT,A.worldEnabled,A.setWorld)
-	s.CreateCheckbox(made,world,
-		"With War Mode on, or flagged for PvP on a realm with no War Mode, keep the kills and deaths of a "
-		.."stretch of open-world PvP as an outing. "
-		.."Turning it off ends an outing already open.")
-
-	local recordCharacter=s.RegisterProxySetting(made,RECORD_CHARACTER_VARIABLE,booleanType,
-		"Record on this character",RECORD_CHARACTER_DEFAULT,
-		function()return A.characterRecorded()end,
-		function(on)return A.setCharacterRecorded(on)end)
-	s.CreateCheckbox(made,recordCharacter,
-		"Record matches, duels and World PvP on the character you are logged in on. Off stops "
-		.."recording on this character alone, and what is stored stays shown.")
-end
-
-function A.addKillLineSetting(s,made,booleanType)
-	local killLine=s.RegisterProxySetting(made,KILL_LINE.variable,booleanType,
-		"Chat line after a world kill",KILL_LINE.default,A.killLineEnabled,A.setKillLine)
-	s.CreateCheckbox(made,killLine,
-		"After each player you kill in the open world, print their name, how many times you have "
-		.."killed them this outing and in all, and your record against them in matches.")
-end
-
-local function register()
-	local s=surface()
-	if not s then
-		return false
-	end
-
-	local made,layout=s.RegisterVerticalLayoutCategory(CATEGORY_NAME)
-	if type(made)~="table"then
-		return false
-	end
-
-	local booleanType=s.VarType.Boolean
-	local stringType=s.VarType.String
-	local alerts=s.RegisterProxySetting(made,ALERTS_VARIABLE,booleanType,
-		"Group and match alerts",ALERTS_DEFAULT,A.alertsEnabled,A.setAlerts)
-	s.CreateCheckbox(made,alerts,
-		"Print how many of a group's members, and of a finished match's participants, are "
-		.."already in the stored history.")
-
-	local postGame=s.RegisterProxySetting(made,POST_GAME_VARIABLE,booleanType,
-		"Chat after a match",POST_GAME_DEFAULT,A.postGameEnabled,A.setPostGame)
-	s.CreateCheckbox(made,postGame,
-		"After a match or a duel, print what was recorded, the rating change, any new personal "
-		.."best and a link that opens it. A line reporting a fault prints either way.")
-
-	local openAfterMatch=s.RegisterProxySetting(made,OPEN_AFTER_MATCH_VARIABLE,booleanType,
-		"Open the match after it ends",OPEN_AFTER_MATCH_DEFAULT,
-		A.openAfterMatchEnabled,A.setOpenAfterMatch)
-	s.CreateCheckbox(made,openAfterMatch,
-		"When you leave a match, open its window. It waits until you are out of combat.")
-
-	A.addAfterMatchSettings(s,made,booleanType)
-	A.addChatWindowSettings(s,made)
-
-	for _,kind in ipairs(A.soundKinds())do
-		local sound=s.RegisterProxySetting(made,SOUND_VARIABLES[kind],booleanType,A.soundLabel(kind),
-			SOUND_DEFAULT,function()return A.soundEnabled(kind)end,
-			function(on)return A.setSound(kind,on)end)
-		s.CreateCheckbox(made,sound,("Play %s sound on the game's sound effects channel.")
-			:format(A.soundCueText(kind)))
-	end
-
-	local groupNotes=s.RegisterProxySetting(made,GROUP_NOTES_VARIABLE,booleanType,
-		"Show what was written on who joined",GROUP_NOTES_DEFAULT,
-		A.groupNotesEnabled,A.setGroupNotes)
-	s.CreateCheckbox(made,groupNotes,
-		"With the group alert on, print the rating, the tags and the note for each group member "
-		.."who carries one.")
-
-	local sight=s.RegisterProxySetting(made,SIGHT_VARIABLE,booleanType,
-		"Mark people you have written about when they appear",SIGHT_DEFAULT,
-		A.sightEnabled,A.setSight)
-	s.CreateCheckbox(made,sight,
-		"Outside a battleground or an arena, put a mark on the nameplate of a player you rated, "
-		.."tagged or wrote about, and name them once in chat when they appear.")
-	A.addRivalsSettings(s,made,booleanType)
-	A.addKillLineSetting(s,made,booleanType)
-
-	local chatMark=s.RegisterProxySetting(made,CHAT_MARK_VARIABLE,booleanType,
-		"Mark people you have written about in chat",CHAT_MARK_DEFAULT,
-		A.chatMarkEnabled,A.setChatMark)
-	s.CreateCheckbox(made,chatMark,
-		"Outside a match, a dungeon or a raid, put a bar before the name of a player you rated, "
-		.."tagged or wrote about when they talk in chat, colored by their skill or attitude step.")
-
-	local announce=s.RegisterProxySetting(made,ANNOUNCE_VARIABLE,booleanType,
-		"Announce who you know at the gates",ANNOUNCE_DEFAULT,
-		A.announceEnabled,A.setAnnounce)
-	s.CreateCheckbox(made,announce,
-		"When a match's roster resolves or somebody the history holds joins your group, name who "
-		.."you have met or written about across the top of the screen.")
-
-	local announceComp=s.RegisterProxySetting(made,ANNOUNCE_COMP_VARIABLE,booleanType,
-		"Warn on a comp you lose to",ANNOUNCE_COMP_DEFAULT,
-		A.announceCompEnabled,A.setAnnounceComp)
-	s.CreateCheckbox(made,announceComp,
-		"At the gates, name the other team's classes and your record against them when you have lost "
-		.."at least as many games against those classes as you won, over five or more this season.")
-	local announceRematch=s.RegisterProxySetting(made,ANNOUNCE_REMATCH_VARIABLE,booleanType,
-		"Say when the other team played you earlier this sitting",ANNOUNCE_REMATCH_DEFAULT,
-		A.announceRematchEnabled,A.setAnnounceRematch)
-	s.CreateCheckbox(made,announceRematch,
-		"At the gates, say how long ago and how it went when two or more of the other team played "
-		.."you earlier in this sitting.")
-
-	local tally=s.RegisterProxySetting(made,TALLY_VARIABLE,booleanType,
-		"Round tally in Solo Shuffle",TALLY_DEFAULT,A.tallyEnabled,A.setTally)
-	s.CreateCheckbox(made,tally,
-		"During a Solo Shuffle, draw a strip at the top of the screen with the round, each round won "
-		.."or lost, your record and the classes with you this round.")
-
-	if type(CreateSettingsButtonInitializer)=="function"
-		and type(layout)=="table"and type(layout.AddInitializer)=="function"then
-		layout:AddInitializer(CreateSettingsButtonInitializer(
-			"Announcement preview",
-			"Preview",
-			function()
-				A.announcePreviewToggle()
-			end,
-			"Draw an invented announcement at its widest and hold it there. Drag it to choose "
-			.."where the real one appears, and press this again or Escape to put it away; the "
-			.."position it was dragged to is kept.",
-			true))
-		layout:AddInitializer(CreateSettingsButtonInitializer(
-			"Announcement position",
-			"Reset position",
-			function()
-				A.resetAnnouncePosition()
-			end,
-			"Put the announcement back a sixth of the screen down.",
-			true))
-	end
-
-	addAnnounceSliders(s,made)
-
-	local overlay=s.RegisterProxySetting(made,OVERLAY_VARIABLE,booleanType,
-		"Show the newest results on screen",OVERLAY_DEFAULT,A.overlayEnabled,A.setOverlay)
-	s.CreateCheckbox(made,overlay,
-		"Draw a small bar of the newest results of the format last played, one cell per match. "
-		.."Drag it where it should sit, and click a cell to open its match.")
-
-	local tooltip=s.RegisterProxySetting(made,TOOLTIP_VARIABLE,booleanType,
-		"Unit tooltip lines",TOOLTIP_DEFAULT,A.tooltipEnabled,A.setTooltip)
-	s.CreateCheckbox(made,tooltip,
-		"Add the record against a player, the rating they were last seen at and whatever is "
-		.."written on them to their unit tooltip.")
-
-	local contextMenu=s.RegisterProxySetting(made,CONTEXT_MENU_VARIABLE,booleanType,
-		"Right-click menu entry",CONTEXT_MENU_DEFAULT,A.contextMenuEnabled,A.setContextMenu)
-	s.CreateCheckbox(made,contextMenu,
-		"Add an entry to the player right-click menu that writes a note and a rating without "
-		.."opening a window.")
-
-	local duels=s.RegisterProxySetting(made,DUELS_VARIABLE,booleanType,
-		"Record duels",DUELS_DEFAULT,A.duelsEnabled,A.setDuels)
-	s.CreateCheckbox(made,duels,
-		"Keep a completed duel as a record, with its opponent attached to the player index.")
-
-	A.registerRecordingSettings(s,made,booleanType)
-
-	local hold=s.RegisterProxySetting(made,HOLD_VARIABLE,booleanType,
-		"Hold the exit while the scoreboard is read",HOLD_DEFAULT,A.holdEnabled,A.setHold)
-	s.CreateCheckbox(made,hold,
-		"Cover the leave button on the match results frame for a few seconds after a match ends, so a "
-		.."match left at the first opportunity is still recorded with its full roster.")
-
-	local rememberTab=s.RegisterProxySetting(made,REMEMBER_TAB_VARIABLE,booleanType,
-		"Remember the selected tab",REMEMBER_TAB_DEFAULT,A.rememberTab,A.setRememberTab)
-	s.CreateCheckbox(made,rememberTab,
-		"Open the match history on the format tab that was last selected, rather than on all "
-		.."formats.")
-
-	local rememberFilters=s.RegisterProxySetting(made,REMEMBER_FILTERS_VARIABLE,booleanType,
-		"Remember the search and filters",REMEMBER_FILTERS_DEFAULT,A.rememberFilters,A.setRememberFilters)
-	s.CreateCheckbox(made,rememberFilters,
-		("Keep what you typed in the match list's search box and the %s, result and zone you "):format(A.specWord())
-		.."picked when you log out or reload.")
-
-	A.registerMmrLineSetting(s,made,booleanType)
-
-	local closeWithMain=s.RegisterProxySetting(made,CLOSE_WITH_MAIN_VARIABLE,booleanType,
-		"Close match and player windows with the main window",CLOSE_WITH_MAIN_DEFAULT,
-		A.closeWithMainEnabled,A.setCloseWithMain)
-	s.CreateCheckbox(made,closeWithMain,
-		"When you close the main window, close every match window and player window too.")
-
-	local finder=s.RegisterProxySetting(made,FINDER_VARIABLE,booleanType,
-		"Season record beside the group finder",FINDER_DEFAULT,A.finderEnabled,A.setFinder)
-	s.CreateCheckbox(made,finder,
-		"Show this character's record for the current season beside the group finder while its "
-		.."Player vs. Player tab is open.")
-
-	local finderDock=s.RegisterProxySetting(made,FINDER_DOCK_VARIABLE,booleanType,
-		"Dock the season record to the group finder",FINDER_DOCK_DEFAULT,A.finderDocked,
-		A.setFinderDocked)
-	s.CreateCheckbox(made,finderDock,
-		"When off, drag the season record anywhere on the screen. It shows there each time the Player "
-		.."vs. Player tab opens.")
-
-	local loginLine=s.RegisterProxySetting(made,LOGIN_LINE_VARIABLE,booleanType,
-		"Name the version at login",LOGIN_LINE_DEFAULT,A.loginLineEnabled,A.setLoginLine)
-	s.CreateCheckbox(made,loginLine,
-		"Print the loaded version and the way in every time the addon loads, and say so when the "
-		.."stored history did not load or something threw.")
-
-	local minimap=s.RegisterProxySetting(made,MINIMAP_VARIABLE,booleanType,
-		"Minimap button",MINIMAP_DEFAULT,A.minimapShown,A.setMinimapShown)
-	s.CreateCheckbox(made,minimap,"Show the button that opens the match history window.")
-
-	local theme=s.RegisterProxySetting(made,THEME_VARIABLE,stringType,
-		"Window appearance",THEME_DEFAULT,A.theme,A.setTheme)
-
-	local dropdown=s.CreateDropdown or s.CreateDropDown
-	dropdown(made,theme,function()
-		local container=s.CreateControlTextContainer()
-		for _,choice in ipairs(A.themeChoices())do
-			container:Add(choice.value,choice.label,choice.tooltip)
-		end
-		return container:GetData()
-	end,"Whether the history window keeps the client's frame or draws its own dark panel.")
-
-	local resultPair=s.RegisterProxySetting(made,RESULT_PAIR_VARIABLE,stringType,
-		"Win and loss colors",RESULT_PAIR_DEFAULT,A.resultPair,function(value)
-			A.setResultPair(value,"panel")
-		end)
-	dropdown(made,resultPair,function()
-		local container=s.CreateControlTextContainer()
-		for _,choice in ipairs(A.resultPairChoices())do
-			container:Add(choice.value,choice.label,choice.tooltip)
-		end
-		return container:GetData()
-	end,"The two colors every win and loss draws in: green and red, blue and orange, or white and gray.")
-
-	local realms=s.RegisterProxySetting(made,DRAWING.realms.variable,booleanType,
-		"Realm names",DRAWING.realms.default,A.realmsShown,function(value)
-			A.setRealms(value,"panel")
-		end)
-	s.CreateCheckbox(made,realms,
-		"Draw each player's realm beside the name in lists and chat lines. Off, a realm shows when you "
-		.."rest the pointer on the name, and in the player's own window.")
-
-	local clock=s.RegisterProxySetting(made,DRAWING.clock.variable,stringType,
-		"Clock",DRAWING.clock.default,A.clockSetting,function(value)
-			A.setClock(value,"panel")
-		end)
-	dropdown(made,clock,function()
-		local container=s.CreateControlTextContainer()
-		for _,choice in ipairs(A.clockChoices())do
-			container:Add(choice.value,choice.label,choice.tooltip)
-		end
-		return container:GetData()
-	end,"How every time of day draws: as the game's own clock, 24-hour or 12-hour.")
-
-	A.registerLookSettings(s,made,booleanType)
-
-	if type(CreateSettingsButtonInitializer)=="function"
-		and type(layout)=="table"and type(layout.AddInitializer)=="function"then
-		layout:AddInitializer(CreateSettingsButtonInitializer(
-			"Minimap button position",
-			"Reset position",
-			function()
-				A.resetMinimap()
-			end,
-			"Put the minimap button back at its default angle and show it.",
-			true))
-	end
-
-	addResetButton(layout)
-
-	s.RegisterAddOnCategory(made)
-
-	return true
-end
-
-function A.registerOptions()
-	if attempted then
-		return registered
-	end
-	attempted=true
-
-	local ok,built=pcall(register)
-	registered=(ok and built)==true
-	return registered
-end
-
-function A.optionsAvailable()
-	return registered
+	A.notifySettingsPage()
+	A.trace("setting",{source="every",state=tostring(#A.settingList())},"data")
 end
 
 function A.optionsDirections()
-	if not registered then
+	if A.settingsPageState()~="built"then
 		return nil
 	end
-	return("press Escape, then open Options, AddOns and %s"):format(CATEGORY_NAME)
+	return("press Escape, then open Options, AddOns and %s"):format(A.displayName())
 end
 
 A.on("PLAYER_LOGIN",function()
-	if not A.registerOptions()then
+	A.buildSettings()
+	if A.settingsPageState()~="built"then
 		A.trace("options",{state="refused",reason="login"},"ui")
 	end
 end)
