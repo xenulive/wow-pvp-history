@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -83,7 +83,8 @@ local function decode(blob)
 	return value
 end
 
-local EXCLUDED={players=true,playerIndexVersion=true,active=true,pruneLog=true}
+local EXCLUDED={players=true,playerIndexVersion=true,active=true,pruneLog=true,
+	lossLog=true,sizeSeen=true}
 
 local function carriedEntries(players)
 	local carried
@@ -154,6 +155,15 @@ local REFUSAL={
 	["in-flight"]="a match is being recorded. Finish it or leave it, then try again",
 	["pin-failed"]="the copy that would be kept could not be written, so nothing was erased",
 	["sandbox"]="the sandbox is up and holds generated matches only. /reload ends it, then try again",
+	["lost"]="a loss of the stored history is not answered yet, so the copy from before it is kept. "
+		.."/pvph restore adds it back, and /pvph lost accept lets it go",
+	["headroom"]="the history would be past what the game can load from the account file, so nothing "
+		.."was replaced. /pvph restore without replace adds the newest matches that fit",
+	["no-room"]="the history has no room left for a match from that copy, so nothing was added. "
+		.."/pvph size offers to make room",
+	["newer-store"]="the stored history was saved by a later version of "..A.displayName()
+		..". It can be read, and matches played on this version are not kept. Update the addon to "
+		.."record again",
 	["settings-string"]="this is a settings string. Paste it with Paste beside Your settings alone, "
 		.."on the Data and backups page, or /pvph import settings",
 	["history-string"]="this is a history string. Bring it in with Import, on the Data and backups "
@@ -225,9 +235,19 @@ function A.takeBackup()
 		traceBackup("backup","refused","no-database")
 		return{ok=false,reason="no-database"}
 	end
+	if A.newerStore()then
+		traceBackup("backup","refused","newer-store")
+		return{ok=false,reason="newer-store"}
+	end
 	if not codec then
 		traceBackup("backup","refused","no-codec")
 		return{ok=false,reason="no-codec"}
+	end
+
+	local loss=A.lossUnanswered()
+	if loss then
+		traceBackup("backup","refused","lost",#db.matches)
+		return{ok=false,reason="lost",held=loss.matches,matches=#db.matches}
 	end
 
 	local held=store()
@@ -448,6 +468,18 @@ function A.pinLargerRotationCopy()
 	return pinned.matches
 end
 
+function A.releaseLargerCopy(db)
+	local held=A.backupStore()
+	local current=held and held.current
+	if type(current)~="table"or type(current.matches)~="number"then
+		return
+	end
+	local heldReal,storedReal=gatePair(current.matches,current.generated,#db.matches,generatedCount(db))
+	if heldReal>storedReal then
+		held.previous,held.current,held.refused=current,nil,nil
+	end
+end
+
 function A.clearBackupGenerations()
 	local held=A.backupStore()
 	if not held then
@@ -460,314 +492,6 @@ function A.clearBackupGenerations()
 	held.failed=nil
 	return true
 end
-
-local RESTORE_SLOTS={current=true,pinned=true}
-
-local RESTORE_KEEPS={"pruneLog"}
-
-local function backupEntryWins(live,backup)
-	if type(backup)~="table"then
-		return false
-	end
-	if type(live)~="table"then
-		return true
-	end
-	local liveStamped,backupStamped=type(live.at)=="string",type(backup.at)=="string"
-	if liveStamped and backupStamped then
-		return backup.at>live.at
-	end
-	return backupStamped and not liveStamped
-end
-
-local function mergeCharacters(live,backup)
-	live=type(live)=="table"and live or nil
-	backup=type(backup)=="table"and backup or nil
-	if live==nil and backup==nil then
-		return nil,0,0,0
-	end
-
-	local merged,kept,taken,both={},0,0,0
-	for guid,entry in pairs(live or{})do
-		local other=backup and backup[guid]
-		if other==nil then
-			merged[guid]=entry
-			kept=kept+1
-		else
-			merged[guid]=backupEntryWins(entry,other)and other or entry
-			both=both+1
-		end
-	end
-	for guid,entry in pairs(backup or{})do
-		if merged[guid]==nil then
-			merged[guid]=entry
-			taken=taken+1
-		end
-	end
-	return merged,kept,taken,both
-end
-
-local LOAD_PASSES={
-	{"forgetFabricated","backup-fabricated-seasons"},
-	{"backfillGameSeason","backup-game-season"},
-	{"refileArenaMapBattlegrounds","backup-refile"},
-	{"supersedeTypedResults","backup-typed-results"},
-	{"repairSurnameNames","backup-surname-names"},
-}
-
-local function refill(db,value,keep,mergeRegistry,source)
-	local repairs=A.repairStore(value)
-	A.traceRepairs(repairs)
-	local kept={}
-	for _,key in ipairs(keep or{})do
-		kept[key]=db[key]
-	end
-	local liveCharacters=mergeRegistry and db.characters or nil
-	for key in pairs(db)do
-		db[key]=nil
-	end
-	for key,held in pairs(value)do
-		db[key]=held
-	end
-	for _,key in ipairs(keep or{})do
-		db[key]=kept[key]
-	end
-	local charsKept,charsTaken,charsBoth
-	if mergeRegistry then
-		db.characters,charsKept,charsTaken,charsBoth=mergeCharacters(liveCharacters,db.characters)
-	end
-
-	if type(db.schema)~="number"or db.schema<A.schema then
-		db.schema=A.schema
-	end
-	db.matches=db.matches or{}
-	local DERIVED={nextMatchId="next-id",nextFixtureId="next-fixture-id",
-		nextIncompleteId="next-incomplete-id"}
-	for i=1,#repairs do
-		local repair=repairs[i]
-		local field=repair.field
-		if DERIVED[field]and repair.position==nil then
-			traceBackup("refill","derived",DERIVED[field],db[field])
-		end
-	end
-	db.nextFixtureId=type(db.nextFixtureId)=="number"and db.nextFixtureId or 1
-	db.dropped=db.dropped or{}
-	db.dropEvents=db.dropEvents or{}
-	db.incomplete=db.incomplete or{}
-	if db.nextIncompleteId==nil then
-		db.nextIncompleteId=A.assignIncompleteIds(db.incomplete)
-	end
-	db.ui=db.ui or{}
-	A.dropRetiredUiKeys(db.ui)
-	A.convertAnnounceTime()
-	A.adoptAccountChatWindow()
-
-	db.active=nil
-
-	for i=1,#LOAD_PASSES do
-		local pass=A[LOAD_PASSES[i][1]]
-		if type(pass)=="function"then
-			local ran,passError=pcall(pass,db)
-			if not ran then
-				A.noteError(passError,LOAD_PASSES[i][2])
-			end
-		end
-	end
-
-	local settled,settleError=pcall(A.settleWorldRecords,db,source)
-	if not settled then
-		A.noteError(settleError,"backup-world")
-	end
-
-	db.players=carriedEntries(db.players)or{}
-	db.playerIndexVersion=nil
-	local rebuilt,rebuildError=pcall(A.rebuildIndex)
-	if not rebuilt then
-		A.noteError(rebuildError,"backup-index")
-		A.say(("the history is restored and the player index was not rebuilt: %s. /pvph rebuild")
-			:format(tostring(rebuildError)))
-	end
-
-	local noted,notedError=pcall(A.noteCanary)
-	if not noted then
-		A.noteError(notedError,"restore-canary")
-	end
-	return charsKept,charsTaken,charsBoth,rebuilt
-end
-
-local function busyRefusal()
-	if A.sandboxed()then
-		return A.refusalText("sandbox"),"sandbox"
-	end
-	if A.matchInFlight(A.db())then
-		return A.refusalText("in-flight"),"in-flight"
-	end
-	return nil
-end
-
-function A.restorePreview(which)
-	if not codec then
-		return nil,"the client provides no encoding surface","no-codec"
-	end
-
-	local slot=which or"current"
-	if not RESTORE_SLOTS[slot]then
-		return nil,("there is no backup called %q"):format(tostring(which)),"nothing"
-	end
-
-	local held=A.backupStore()
-	local current=held and held[slot]
-	if type(current)~="table"or type(current.blob)~="string"then
-		if slot=="pinned"then
-			return nil,"no copy was pinned on this character. /pvph reset pins one","nothing"
-		end
-		return nil,"no backup on this character","nothing"
-	end
-
-	local value=decode(current.blob)
-	if not value then
-		return nil,"this character's backup could not be read","unreadable"
-	end
-
-	local checked,why=validate(value)
-	if not checked then
-		return nil,("this character's backup holds no restorable history (%s)")
-			:format(A.refusalText(why)),why
-	end
-
-	local busy,busyToken=busyRefusal()
-	if busy then
-		return nil,busy,busyToken
-	end
-
-	return{payload=checked,entry=current}
-end
-
-function A.applyRestore(which)
-	local preview,why,token=A.restorePreview(which)
-	if not preview then
-		traceBackup("restore","refused",token)
-		return nil,why
-	end
-
-	local db=A.db()
-	if not db then
-		traceBackup("restore","refused","no-database")
-		return nil,"no database"
-	end
-
-	local before=#db.matches
-	local charsKept,charsTaken,charsBoth,indexRebuilt=refill(db,preview.payload,RESTORE_KEEPS,true,"restore")
-	local held=A.backupStore()
-	local current=held and held.current
-	if type(current)=="table"and type(current.matches)=="number"then
-		local heldReal,restoredReal=gatePair(current.matches,current.generated,#db.matches,
-			generatedCount(db))
-		if heldReal>restoredReal then
-			held.previous,held.current,held.refused=current,nil,nil
-		end
-	end
-	local pruned,pruneError=pcall(A.notePrune,"restore",before)
-	if not pruned then
-		A.noteError(pruneError,"restore-prune")
-	end
-	A.storeReplaced()
-
-	A.trace("restore",{
-		state="applied",
-		n=#db.matches,
-		charsKept=charsKept,
-		charsTaken=charsTaken,
-		charsBoth=charsBoth,
-	},"data")
-
-	return{matches=#db.matches,replaced=before,at=preview.entry.at,indexRebuilt=indexRebuilt}
-end
-
-function A.exportString()
-	if not codec then
-		return nil,"the client provides no encoding surface"
-	end
-	if A.sandboxed()then
-		traceBackup("export","refused","sandbox")
-		return nil,A.refusalText("sandbox")
-	end
-
-	local db=A.db()
-	if not db then
-		return nil,"no database"
-	end
-
-	local blob,step=encode(payload(db))
-	if not blob then
-		return nil,"the export did not encode: "..tostring(step)
-	end
-
-	return EXPORT_PREFIX..blob,nil,#db.matches
-end
-
-local function cleanedPaste(text)
-	if not codec then
-		return nil,A.refusalText("no-codec"),"no-codec"
-	end
-	if type(text)~="string"then
-		return nil,A.refusalText("nothing"),"nothing"
-	end
-	local cleaned=text:gsub("%s+","")
-	if cleaned==""then
-		return nil,A.refusalText("nothing"),"nothing"
-	end
-	return cleaned
-end
-
-function A.importPreview(text)
-	local cleaned,sentence,token=cleanedPaste(text)
-	if not cleaned then
-		return nil,sentence,token
-	end
-	local format=tonumber(cleaned:match("^WPH!(%d+)!")or"")
-	if format~=nil and format>EXPORT_FORMAT then
-		return nil,A.refusalText("newer")..(" (it holds format %s and this addon reads format %s)")
-			:format(tostring(format),tostring(EXPORT_FORMAT)),"newer"
-	end
-	if cleaned:match("^WPHS!")then
-		return nil,A.refusalText("settings-string"),"settings-string"
-	end
-	if cleaned:sub(1,#EXPORT_PREFIX)~=EXPORT_PREFIX then
-		return nil,A.refusalText("not-ours"),"not-ours"
-	end
-
-	local value=decode(cleaned:sub(#EXPORT_PREFIX+1))
-	if not value then
-		return nil,A.refusalText("unreadable"),"unreadable"
-	end
-
-	local checked,why,found=validate(value)
-	if not checked then
-		local text_=A.refusalText(why)
-		if why=="newer"and found~=nil then
-			text_=text_..(" (it holds schema %s and this addon reads %s)")
-				:format(tostring(found),tostring(A.schema))
-		end
-		return nil,text_,why
-	end
-
-	local partial=checked.partial==true
-
-	local busy,busyToken=busyRefusal()
-	if busy and partial and busyToken=="sandbox"then
-		busy,busyToken=nil,nil
-		if A.matchInFlight(A.db())then
-			busy,busyToken=A.refusalText("in-flight"),"in-flight"
-		end
-	end
-	if busy then
-		return nil,busy,busyToken
-	end
-
-	return{payload=checked,partial=partial}
-end
-
-local IMPORT_KEEPS={"ui","characters","lastError","lastErrorAt","pruneLog"}
 
 local STAMP_FIELDS={"openedEpoch","openedAt","completedEpoch","endedAt"}
 
@@ -824,88 +548,674 @@ local function planList(stored,offered)
 	return add,renumber,skipped
 end
 
-local function planPartial(db,partial)
-	local matches={planList(type(db.matches)=="table"and db.matches or{},
-		type(partial.matches)=="table"and partial.matches or{})}
-	local left={planList(type(db.incomplete)=="table"and db.incomplete or{},
-		type(partial.incomplete)=="table"and partial.incomplete or{})}
-	return matches,left
+local function listOf(held)
+	return type(held)=="table"and held or{}
 end
 
-local function addPartial(db,partial)
-	local before=#db.matches
-	local matchPlan,leftPlan=planPartial(db,partial)
-	local list,renumber,skipped=matchPlan[1],matchPlan[2],matchPlan[3]
-	local fresh={}
-	for i=1,#list do
-		local record=list[i]
-		if renumber[record]then
-			fresh[#fresh+1]={record=record,generated=type(record.id)=="string"}
-			record.id=nil
-		end
-		db.matches[#db.matches+1]=record
+local function planAdd(db,copy)
+	local list,renumber,skipped=planList(listOf(db.matches),listOf(copy.matches))
+	local left,leftRenumber=planList(listOf(db.incomplete),listOf(copy.incomplete))
+	local fresh,renumbered={},0
+	for record in pairs(renumber)do
+		fresh[record]=type(record.id)=="string"and"nextFixtureId"or"nextMatchId"
+		renumbered=renumbered+1
 	end
-	local added=#list
+	for entry in pairs(leftRenumber)do
+		fresh[entry]="nextIncompleteId"
+		renumbered=renumbered+1
+	end
+	return{list=list,left=left,skipped=skipped,fresh=fresh,renumbered=renumbered}
+end
 
-	db.incomplete=type(db.incomplete)=="table"and db.incomplete or{}
-	local left,leftRenumber=leftPlan[1],leftPlan[2]
-	local leftFresh=0
-	for i=1,#left do
-		local entry=left[i]
-		if leftRenumber[entry]then
-			entry.id=nil
-			leftFresh=leftFresh+1
-		end
-		db.incomplete[#db.incomplete+1]=entry
+local function joined(held,added,from)
+	local out={}
+	for _,entry in ipairs(listOf(held))do
+		out[#out+1]=entry
 	end
-	local leftAdded=#left
-	A.traceRepairs(A.repairStore(db))
-	for i=1,#fresh do
-		local item=fresh[i]
-		local record=item.record
-		if item.generated then
-			record.id=("F%d"):format(db.nextFixtureId or 1)
-			db.nextFixtureId=(db.nextFixtureId or 1)+1
+	for i=from,#added do
+		out[#out+1]=added[i]
+	end
+	return out
+end
+
+local function indexView(view,players,copied)
+	local carried=carriedEntries(players)or{}
+	for guid,entry in pairs(carriedEntries(copied)or{})do
+		carried[guid]=carried[guid]or entry
+	end
+	view.players,view.playerIndexVersion={},nil
+	local ok,indexError=pcall(function()
+		for i=1,#view.matches do
+			local record=view.matches[i]
+			if type(record)=="table"and not record.worldOpen then
+				A.indexMatch(record,view)
+			end
+		end
+	end)
+	if not ok then
+		A.noteError(indexError,"backup-view-index")
+	end
+	for guid,entry in pairs(carried)do
+		view.players[guid]=view.players[guid]or entry
+	end
+end
+
+local function storeWith(db,plan,from)
+	local view={}
+	for key,value in pairs(db)do
+		view[key]=value
+	end
+	for key,value in pairs(plan.extras or{})do
+		view[key]=value
+	end
+	view.repaired=A.deepCopy(db.repaired)
+	view.matches=joined(db.matches,plan.list,from)
+	view.incomplete=joined(db.incomplete,plan.left,1)
+	for entry in pairs(plan.fresh)do
+		entry.id=nil
+	end
+	local repairs=A.repairStore(view)
+	local function issue(entry,counter)
+		if counter and entry.id==nil then
+			local id=view[counter]or 1
+			view[counter]=id+1
+			entry.id=counter=="nextFixtureId"and("F%d"):format(id)or id
+		end
+	end
+	for i=from,#plan.list do
+		issue(plan.list[i],plan.fresh[plan.list[i]])
+	end
+	for i=1,#plan.left do
+		issue(plan.left[i],"nextIncompleteId")
+	end
+	A.orderByCompletion(view.matches)
+	indexView(view,db.players,plan.players)
+	return view,repairs
+end
+
+local function install(db,view,repairs)
+	A.traceRepairs(repairs)
+	for key,value in pairs(view)do
+		db[key]=value
+	end
+end
+
+local function fits(view)
+	local constants,ceiling=A.storeConstants(view)
+	return constants<=ceiling
+end
+
+local function fitNewest(db,plan)
+	local total=#plan.list
+	local view,repairs=storeWith(db,plan,1)
+	local constants,ceiling=A.storeConstants(view)
+	local line=math.floor(ceiling*(total>0 and A.ROOM_SHARE or 1))
+	if constants<=line then
+		return view,repairs,0
+	end
+	if total==0 then
+		return nil
+	end
+
+	local counts=A.constantsByNewest(storeWith(db,plan,total+1),plan.list)
+	local best,keep,over=nil,0,total
+	local perRecord=(constants-counts[total])/total
+	while over-keep>1 do
+		local try=over-1
+		while try>keep+1 and counts[try]+perRecord*try>line do
+			try=try-1
+		end
+		view,repairs=storeWith(db,plan,total-try+1)
+		constants=A.storeConstants(view)
+		perRecord=(constants-counts[try])/try
+		if constants<=line then
+			best,keep={view,repairs},try
 		else
-			record.id=db.nextMatchId or 1
-			db.nextMatchId=record.id+1
+			over=try
 		end
 	end
-	for i=1,#db.incomplete do
-		local entry=db.incomplete[i]
-		if type(entry)=="table"and entry.id==nil then
-			entry.id=db.nextIncompleteId or 1
-			db.nextIncompleteId=entry.id+1
-		end
+	if best==nil then
+		return nil
 	end
-	local renumbered=#fresh+leftFresh
+	return best[1],best[2],total-keep
+end
 
-	A.orderByCompletion(db.matches)
+local RESTORE_SLOTS={current=true,pinned=true}
+
+local RESTORE_KEEPS={"pruneLog","lossLog"}
+
+local function backupEntryWins(live,backup)
+	if type(backup)~="table"then
+		return false
+	end
+	if type(live)~="table"then
+		return true
+	end
+	local liveStamped,backupStamped=type(live.at)=="string",type(backup.at)=="string"
+	if liveStamped and backupStamped then
+		return backup.at>live.at
+	end
+	return backupStamped and not liveStamped
+end
+
+local function mergeCharacters(live,backup)
+	live=type(live)=="table"and live or nil
+	backup=type(backup)=="table"and backup or nil
+	if live==nil and backup==nil then
+		return nil,0,0,0
+	end
+
+	local merged,kept,taken,both={},0,0,0
+	for guid,entry in pairs(live or{})do
+		local other=backup and backup[guid]
+		if other==nil then
+			merged[guid]=entry
+			kept=kept+1
+		else
+			merged[guid]=backupEntryWins(entry,other)and other or entry
+			both=both+1
+		end
+	end
+	for guid,entry in pairs(backup or{})do
+		if merged[guid]==nil then
+			merged[guid]=entry
+			taken=taken+1
+		end
+	end
+	return merged,kept,taken,both
+end
+
+local LOAD_PASSES={
+	{"forgetFabricated","backup-fabricated-seasons"},
+	{"backfillGameSeason","backup-game-season"},
+	{"refileArenaMapBattlegrounds","backup-refile"},
+	{"supersedeTypedResults","backup-typed-results"},
+	{"repairSurnameNames","backup-surname-names"},
+}
+
+local function runLoadPasses(db)
+	for i=1,#LOAD_PASSES do
+		local pass=A[LOAD_PASSES[i][1]]
+		if type(pass)=="function"then
+			local ran,passError=pcall(pass,db)
+			if not ran then
+				A.noteError(passError,LOAD_PASSES[i][2])
+			end
+		end
+	end
+end
+
+local function measureReplace(db,value,keep,mergeRegistry)
+	local repairs=A.repairStore(value)
+	local view={}
+	for key,held in pairs(value)do
+		view[key]=held
+	end
+	for _,key in ipairs(keep)do
+		view[key]=db[key]
+	end
+	if mergeRegistry then
+		view.characters=mergeCharacters(db.characters,value.characters)
+	end
+	indexView(view,value.players)
+	return repairs,fits(view)
+end
+
+local function refill(db,value,keep,mergeRegistry,source,repairs)
+	A.traceRepairs(repairs)
+	local kept={}
+	for _,key in ipairs(keep or{})do
+		kept[key]=db[key]
+	end
+	local liveCharacters=mergeRegistry and db.characters or nil
+	for key in pairs(db)do
+		db[key]=nil
+	end
+	for key,held in pairs(value)do
+		db[key]=held
+	end
+	for _,key in ipairs(keep or{})do
+		db[key]=kept[key]
+	end
+	local charsKept,charsTaken,charsBoth
+	if mergeRegistry then
+		db.characters,charsKept,charsTaken,charsBoth=mergeCharacters(liveCharacters,db.characters)
+	end
+
+	if type(db.schema)~="number"or db.schema<A.schema then
+		db.schema=A.schema
+	end
+	db.matches=db.matches or{}
+	local DERIVED={nextMatchId="next-id",nextFixtureId="next-fixture-id",
+		nextIncompleteId="next-incomplete-id"}
+	for i=1,#repairs do
+		local repair=repairs[i]
+		local field=repair.field
+		if DERIVED[field]and repair.position==nil then
+			traceBackup("refill","derived",DERIVED[field],db[field])
+		end
+	end
+	db.nextFixtureId=type(db.nextFixtureId)=="number"and db.nextFixtureId or 1
+	db.dropped=db.dropped or{}
+	db.dropEvents=db.dropEvents or{}
+	db.incomplete=db.incomplete or{}
+	if db.nextIncompleteId==nil then
+		db.nextIncompleteId=A.assignIncompleteIds(db.incomplete)
+	end
+	db.ui=db.ui or{}
+	A.dropRetiredUiKeys(db.ui)
+	A.convertAnnounceTime()
+	A.adoptAccountChatWindow()
+
+	db.active=nil
+
+	runLoadPasses(db)
+
+	local settled,settleError=pcall(A.settleWorldRecords,db,source)
+	if not settled then
+		A.noteError(settleError,"backup-world")
+	end
+
+	db.players=carriedEntries(db.players)or{}
+	db.playerIndexVersion=nil
 	local rebuilt,rebuildError=pcall(A.rebuildIndex)
 	if not rebuilt then
-		A.noteError(rebuildError,"import-add-index")
+		A.noteError(rebuildError,"backup-index")
+		A.say(("the history is restored and the player index was not rebuilt: %s. /pvph rebuild")
+			:format(tostring(rebuildError)))
 	end
-	local pruned,pruneError=pcall(A.notePrune,"import-add",before)
-	if not pruned then
-		A.noteError(pruneError,"import-add-prune")
+
+	local noted,notedError=pcall(A.noteCanary)
+	if not noted then
+		A.noteError(notedError,"restore-canary")
 	end
-	A.storeReplaced()
-	A.trace("import",{state="added",reason="partial",n=added,skipped=skipped,
-		leftEarly=leftAdded,renumbered=renumbered},"data")
-	return{matches=#db.matches,added=added,skipped=skipped,leftEarly=leftAdded,
-		renumbered=renumbered,replaced=before,indexRebuilt=rebuilt,partial=true}
+	return charsKept,charsTaken,charsBoth,rebuilt
 end
 
-function A.partialPlan(db,partial)
-	local matchPlan,leftPlan=planPartial(db,partial)
-	local fresh=0
-	for _ in pairs(matchPlan[2])do
-		fresh=fresh+1
+function A.laterRefusal()
+	if A.newerStore()and not A.sandboxed()then
+		return A.refusalText("newer-store"),"newer-store"
 	end
-	for _ in pairs(leftPlan[2])do
-		fresh=fresh+1
+	return nil
+end
+
+function A.storeRefusal(inSandbox)
+	if A.sandboxed()and not inSandbox then
+		return A.refusalText("sandbox"),"sandbox"
 	end
-	return{added=#matchPlan[1],skipped=matchPlan[3],renumbered=fresh}
+	local later,laterToken=A.laterRefusal()
+	if later then
+		return later,laterToken
+	end
+	if A.matchInFlight(A.db())then
+		return A.refusalText("in-flight"),"in-flight"
+	end
+	return nil
+end
+
+local function planRestore(db,copy)
+	local outings,records,held={},{},0
+	for _,record in ipairs(listOf(db.matches))do
+		if type(record)=="table"and record.format=="world"and record.openedEpoch then
+			outings[record.openedEpoch]=true
+		end
+	end
+	for _,record in ipairs(copy.matches)do
+		if type(record)=="table"and record.format=="world"and outings[record.openedEpoch or false]then
+			held=held+1
+		else
+			records[#records+1]=record
+		end
+	end
+
+	local plan=planAdd(db,{matches=records,incomplete=copy.incomplete})
+	plan.skipped=plan.skipped+held
+	plan.players=copy.players
+	local extras={}
+	extras.characters,plan.charsKept,plan.charsTaken,plan.charsBoth=mergeCharacters(db.characters,
+		copy.characters)
+
+	local notes={}
+	plan.notes=0
+	for key,note in pairs(listOf(copy.notes))do
+		if listOf(db.notes)[key]==nil then
+			notes[key]=note
+			plan.notes=plan.notes+1
+		end
+	end
+	if plan.notes>0 then
+		for key,note in pairs(listOf(db.notes))do
+			notes[key]=note
+		end
+		extras.notes=notes
+	end
+
+	local declared,seasons={},joined(db.seasons,{},1)
+	local function seasonKey(entry)
+		return tostring(entry.season)..":"..tostring(entry.startedAt)
+	end
+	for i=1,#seasons do
+		declared[seasonKey(seasons[i])]=true
+	end
+	local before=#seasons
+	for _,entry in ipairs(listOf(copy.seasons))do
+		if type(entry)=="table"and not declared[seasonKey(entry)]then
+			seasons[#seasons+1]=entry
+		end
+	end
+	if#seasons>before then
+		table.sort(seasons,function(a,b)
+			return tostring(a.startedAt)<tostring(b.startedAt)
+		end)
+		extras.seasons=seasons
+	end
+	plan.extras=extras
+	return plan
+end
+
+function A.restorePreview(which,replace)
+	if not codec then
+		return nil,"the client provides no encoding surface","no-codec"
+	end
+
+	local later,laterToken=A.laterRefusal()
+	if later then
+		return nil,later,laterToken
+	end
+
+	local slot=which or"current"
+	if not RESTORE_SLOTS[slot]then
+		return nil,("there is no backup called %q"):format(tostring(which)),"nothing"
+	end
+
+	local held=A.backupStore()
+	local current=held and held[slot]
+	if type(current)~="table"or type(current.blob)~="string"then
+		if slot=="pinned"then
+			return nil,"no copy was pinned on this character. /pvph reset pins one","nothing"
+		end
+		return nil,"no backup on this character","nothing"
+	end
+
+	local value=decode(current.blob)
+	if not value then
+		return nil,"this character's backup could not be read","unreadable"
+	end
+
+	local checked,why=validate(value)
+	if not checked then
+		return nil,("this character's backup holds no restorable history (%s)")
+			:format(A.refusalText(why)),why
+	end
+
+	local busy,busyToken=A.storeRefusal()
+	if busy then
+		return nil,busy,busyToken
+	end
+
+	local db=A.db()
+	if not db then
+		return nil,"no database","no-database"
+	end
+	if replace then
+		local repairs,loads=measureReplace(db,checked,RESTORE_KEEPS,true)
+		if not loads then
+			return nil,A.refusalText("headroom"),"headroom"
+		end
+		return{payload=checked,entry=current,repairs=repairs}
+	end
+
+	local plan=planRestore(db,checked)
+	plan.view,plan.repairs,plan.behind=fitNewest(db,plan)
+	if not plan.view then
+		return nil,A.refusalText("no-room"),"no-room"
+	end
+	return{payload=checked,entry=current,plan=plan}
+end
+
+local function takeGroupChoice(copy)
+	local ui=copy.ui
+	if type(ui)~="table"then
+		return nil
+	end
+	local choice=ui.minimapGroup
+	ui.minimapGroup=nil
+	return type(choice)=="table"and choice or nil
+end
+
+local function restoreGroupChoice(choice)
+	A.setMinimapGrouped(choice.separate~=true)
+	if choice.angle~=nil or choice.free~=nil then
+		A.setMinimapGroupPlace(choice.angle,choice.free)
+	end
+end
+
+local function logPrune(op,before,where)
+	local pruned,pruneError=pcall(A.notePrune,op,before)
+	if not pruned then
+		A.noteError(pruneError,where)
+	end
+end
+
+local function rebuildAfter(where)
+	local rebuilt,rebuildError=pcall(A.rebuildIndex)
+	if not rebuilt then
+		A.noteError(rebuildError,where)
+		A.say(("the matches are stored and the player index was not rebuilt: %s. /pvph rebuild")
+			:format(tostring(rebuildError)))
+	end
+	return rebuilt
+end
+
+function A.applyRestore(which)
+	local preview,why,token=A.restorePreview(which,true)
+	if not preview then
+		traceBackup("restore","refused",token)
+		return nil,why
+	end
+
+	local db=A.db()
+	local before=#db.matches
+	local groupChoice=takeGroupChoice(preview.payload)
+	local charsKept,charsTaken,charsBoth,indexRebuilt=refill(db,preview.payload,RESTORE_KEEPS,true,"restore",
+		preview.repairs)
+	A.releaseLargerCopy(db)
+	A.answerLoss("restore")
+	logPrune("restore",before,"restore-prune")
+	if groupChoice then
+		local put,putError=pcall(restoreGroupChoice,groupChoice)
+		if not put then
+			A.noteError(putError,"restore-minimap")
+		end
+	end
+	A.storeReplaced()
+
+	A.trace("restore",{
+		state="applied",
+		reason="replace",
+		n=#db.matches,
+		charsKept=charsKept,
+		charsTaken=charsTaken,
+		charsBoth=charsBoth,
+	},"data")
+
+	return{matches=#db.matches,replaced=before,at=preview.entry.at,indexRebuilt=indexRebuilt}
+end
+
+local function keepReadCopy(entry)
+	local held=store()
+	if held.pinned==entry then
+		return true
+	end
+	local pinned=held.pinned
+	if type(pinned)=="table"and type(pinned.matches)=="number"then
+		local pinnedReal,readReal=gatePair(pinned.matches,pinned.generated,entry.matches,entry.generated)
+		if pinnedReal>=readReal then
+			return false
+		end
+	end
+	held.pinned=entry
+	held.current,held.refused=nil,nil
+	return true
+end
+
+function A.applyMerge(which)
+	local preview,why,token=A.restorePreview(which)
+	if not preview then
+		traceBackup("restore","refused",token)
+		return nil,why
+	end
+
+	local db,plan,copy=A.db(),preview.plan,preview.payload
+	local before=#db.matches
+	local added=#plan.list-plan.behind
+	local settled,settleError=pcall(A.settleWorldRecords,{matches=plan.list},"restore")
+	if not settled then
+		A.noteError(settleError,"backup-world")
+	end
+	install(db,plan.view,plan.repairs)
+	A.orderByCompletion(db.matches)
+	for _,flag in ipairs({"gameSeasonFilled","arenaMapRefiled"})do
+		if copy[flag]~=true then
+			db[flag]=nil
+		end
+	end
+	runLoadPasses(db)
+	local rebuilt=rebuildAfter("restore-index")
+
+	local pinned
+	if plan.behind>0 then
+		pinned=keepReadCopy(preview.entry)
+	end
+	A.releaseLargerCopy(db)
+	A.answerLoss("restore")
+	logPrune("restore",before,"restore-prune")
+	A.storeReplaced()
+
+	A.trace("restore",{state="applied",reason="merge",n=#db.matches,added=added,
+		skipped=plan.skipped,behind=plan.behind,leftEarly=#plan.left,renumbered=plan.renumbered,
+		pinned=pinned,charsKept=plan.charsKept,charsTaken=plan.charsTaken,
+		charsBoth=plan.charsBoth},"data")
+	return{matches=#db.matches,stored=before,added=added,skipped=plan.skipped,
+		behind=plan.behind,leftEarly=#plan.left,notes=plan.notes,renumbered=plan.renumbered,
+		pinned=pinned,at=preview.entry.at,indexRebuilt=rebuilt}
+end
+
+function A.exportString()
+	if not codec then
+		return nil,"the client provides no encoding surface"
+	end
+	if A.sandboxed()then
+		traceBackup("export","refused","sandbox")
+		return nil,A.refusalText("sandbox")
+	end
+
+	local db=A.db()
+	if not db then
+		return nil,"no database"
+	end
+
+	local blob,step=encode(payload(db))
+	if not blob then
+		return nil,"the export did not encode: "..tostring(step)
+	end
+
+	return EXPORT_PREFIX..blob,nil,#db.matches
+end
+
+local IMPORT_KEEPS={"ui","characters","lastError","lastErrorAt","pruneLog","lossLog"}
+
+local function cleanedPaste(text)
+	if not codec then
+		return nil,A.refusalText("no-codec"),"no-codec"
+	end
+	if type(text)~="string"then
+		return nil,A.refusalText("nothing"),"nothing"
+	end
+	local cleaned=text:gsub("%s+","")
+	if cleaned==""then
+		return nil,A.refusalText("nothing"),"nothing"
+	end
+	return cleaned
+end
+
+function A.importPreview(text)
+	local cleaned,sentence,token=cleanedPaste(text)
+	if not cleaned then
+		return nil,sentence,token
+	end
+	local later,laterToken=A.laterRefusal()
+	if later then
+		return nil,later,laterToken
+	end
+	local format=tonumber(cleaned:match("^WPH!(%d+)!")or"")
+	if format~=nil and format>EXPORT_FORMAT then
+		return nil,A.refusalText("newer")..(" (it holds format %s and this addon reads format %s)")
+			:format(tostring(format),tostring(EXPORT_FORMAT)),"newer"
+	end
+	if cleaned:match("^WPHS!")then
+		return nil,A.refusalText("settings-string"),"settings-string"
+	end
+	if cleaned:sub(1,#EXPORT_PREFIX)~=EXPORT_PREFIX then
+		return nil,A.refusalText("not-ours"),"not-ours"
+	end
+
+	local value=decode(cleaned:sub(#EXPORT_PREFIX+1))
+	if not value then
+		return nil,A.refusalText("unreadable"),"unreadable"
+	end
+
+	local checked,why,found=validate(value)
+	if not checked then
+		local text_=A.refusalText(why)
+		if why=="newer"and found~=nil then
+			text_=text_..(" (it holds schema %s and this addon reads %s)")
+				:format(tostring(found),tostring(A.schema))
+		end
+		return nil,text_,why
+	end
+
+	local partial=checked.partial==true
+
+	local busy,busyToken=A.storeRefusal(partial)
+	if busy then
+		return nil,busy,busyToken
+	end
+
+	local db=A.db()
+	if not db then
+		return nil,"no database","no-database"
+	end
+	if not partial then
+		local repairs,loads=measureReplace(db,checked,IMPORT_KEEPS)
+		if not loads then
+			return nil,A.csvRefusalText("headroom"),"headroom"
+		end
+		return{payload=checked,partial=false,repairs=repairs}
+	end
+	local plan=planAdd(db,checked)
+	if#plan.list+#plan.left>0 then
+		plan.view,plan.repairs=storeWith(db,plan,1)
+		if not fits(plan.view)then
+			return nil,A.csvRefusalText("headroom"),"headroom"
+		end
+	end
+	return{payload=checked,partial=true,plan=plan}
+end
+
+local function addPartial(db,plan)
+	local before=#db.matches
+	local added,leftAdded=#plan.list,#plan.left
+	if plan.view then
+		install(db,plan.view,plan.repairs)
+	end
+	local rebuilt=rebuildAfter("import-add-index")
+	logPrune("import-add",before,"import-add-prune")
+	A.storeReplaced()
+	A.trace("import",{state="added",reason="partial",n=added,skipped=plan.skipped,
+		leftEarly=leftAdded,renumbered=plan.renumbered},"data")
+	return{matches=#db.matches,added=added,skipped=plan.skipped,leftEarly=leftAdded,
+		renumbered=plan.renumbered,replaced=before,indexRebuilt=rebuilt,partial=true}
 end
 
 function A.applyImport(text)
@@ -916,23 +1226,18 @@ function A.applyImport(text)
 	end
 
 	local db=A.db()
-	if not db then
-		traceBackup("import","refused","no-database")
-		return nil,"no database"
-	end
 	if preview.partial then
-		return addPartial(db,preview.payload)
+		return addPartial(db,preview.plan)
 	end
 
 	local before=#db.matches
-	local _,_,_,indexRebuilt=refill(db,preview.payload,IMPORT_KEEPS,nil,"import")
+	local _,_,_,indexRebuilt=refill(db,preview.payload,IMPORT_KEEPS,nil,"import",
+		preview.repairs)
 	if type(db.ui)=="table"then
 		db.ui.sessionFolds=nil
 	end
-	local pruned,pruneError=pcall(A.notePrune,"import",before)
-	if not pruned then
-		A.noteError(pruneError,"import-prune")
-	end
+	A.answerLoss("import")
+	logPrune("import",before,"import-prune")
 	A.storeReplaced()
 
 	traceBackup("import","applied",nil,#db.matches)
@@ -1005,8 +1310,20 @@ local function backupText()
 	return text..pinClause(held)
 end
 
+local function heldBackClause()
+	if A.newerStore()then
+		return". None is written this session: "..A.refusalText("newer-store")
+	end
+	if A.lossUnanswered()then
+		return". None is written until the loss is answered"
+	end
+	return""
+end
+
 function A.backupReading()
 	local text,none=backupText()
+	local clause=heldBackClause()
+	text,none=text..clause,none and clause==""
 	return text,none,hasPin(A.backupStore())
 end
 
@@ -1046,6 +1363,8 @@ function A.reportBackup()
 			:format(result.matches,result.matches==1 and"match"or"matches",result.held,
 				generationClause(result.held,result.heldRaw,result.matches,result.offeredRaw)))
 		say("/pvph restore reads what the backup holds")
+	elseif result.reason=="newer-store"or result.reason=="lost"then
+		say("backup refused: "..A.refusalText(result.reason))
 	elseif result.reason=="roundtrip"then
 		say(("backup refused: what was encoded did not decode back (%s). The previous one is kept")
 			:format(tostring(result.step)))
@@ -1060,7 +1379,7 @@ function A.reportBackup()
 end
 
 function A.backupStandingLine()
-	if not codec then
+	if not codec or A.lossUnanswered()then
 		return nil
 	end
 
@@ -1240,27 +1559,68 @@ function A.transferConfirmText(text)
 	end))
 end
 
-function A.openRestore(which,confirmed)
+local function sayMerge(say,would,figures,from)
+	local function count(n,one,many)
+		return("%d %s"):format(n,n==1 and one or many)
+	end
+	if figures.added==0 then
+		say(("%s %s no match: %d already stored"):format(from,would and"would add"or"added",figures.skipped))
+	else
+		say(("%s %s %s beside the %d stored, %d already stored%s"):format(from,would and"would add"or"added",
+			count(figures.added,"match","matches"),figures.stored,figures.skipped,
+			figures.renumbered>0 and(", %d given a new number because theirs was in use")
+				:format(figures.renumbered)or""))
+	end
+	if figures.leftEarly+figures.notes>0 then
+		say(("with %s and %s"):format(count(figures.leftEarly,"match left early","matches left early"),
+			count(figures.notes,"player note","player notes")))
+	end
+	if figures.behind>0 then
+		say(("%s left out: the newest that fit under %d%% of what the game can load %s")
+			:format(count(figures.behind,"older match is","older matches are"),A.ROOM_SHARE*100,
+				would and"are added"or"were added"))
+	end
+end
+
+function A.openRestore(which,confirmed,replace)
 	local said,say=A.chatCollector()
-	local named=which and(which.." ")or""
+	local named=which=="pinned"and"pinned "or""
 
 	if not confirmed then
-		local preview,why=A.restorePreview(which)
+		local preview,why=A.restorePreview(which,replace)
 		if not preview then
 			say("restore: "..tostring(why))
 			return false,said,false
 		end
 
-		local db=A.db()
-		if not db then
-			say("restore: no database")
+		local stored=#A.db().matches
+		local copy=("the %scopy taken %s"):format(named,tostring(preview.entry.at))
+		if replace then
+			say(("restore would replace %d stored %s with %d from %s"):format(stored,
+				stored==1 and"match"or"matches",#preview.payload.matches,copy))
+			say(("nothing has changed. /pvph restore %sreplace confirm replaces the history"):format(named))
+			return false,said,true
+		end
+		local plan=preview.plan
+		sayMerge(say,true,{added=#plan.list-plan.behind,stored=stored,skipped=plan.skipped,
+			behind=plan.behind,leftEarly=#plan.left,notes=plan.notes,renumbered=plan.renumbered},copy)
+		say(("nothing has changed. /pvph restore %sconfirm adds them, and /pvph restore %sreplace puts the "
+			.."copy's %d in place of the whole history"):format(named,named,#preview.payload.matches))
+		return false,said,true
+	end
+
+	if not replace then
+		local result,why=A.applyMerge(which)
+		if not result then
+			say("restore: "..tostring(why))
 			return false,said,false
 		end
-		say(("restore would replace %d stored %s with %d from the %scopy taken %s")
-			:format(#db.matches,#db.matches==1 and"match"or"matches",
-				#preview.payload.matches,named,tostring(preview.entry.at)))
-		say(("nothing has changed. /pvph restore %sconfirm replaces the history"):format(named))
-		return false,said,true
+		sayMerge(say,false,result,("the %scopy taken %s"):format(named,tostring(result.at)))
+		if result.behind>0 then
+			say(result.pinned and"that copy is pinned, so /pvph restore pinned adds more once there is room"
+				or"the pinned copy holds as many or more and stays, so that copy goes with the next backups")
+		end
+		return true,said,true
 	end
 
 	local result,why=A.applyRestore(which)
@@ -1329,11 +1689,11 @@ function A.openImport()
 			if importPending~=text then
 				importPending=text
 				if preview.partial then
-					local plan=A.partialPlan(db,preview.payload)
+					local plan=preview.plan
 					A.say(("import holds %d older %s: %d to add beside the %d stored, %d already stored. "
-						.."Click again to add them"):format(held,held==1 and"match"or"matches",plan.added,
+						.."Click again to add them"):format(held,held==1 and"match"or"matches",#plan.list,
 						#db.matches,plan.skipped))
-					A.transferConfirmText(("Add %d"):format(plan.added))
+					A.transferConfirmText(("Add %d"):format(#plan.list))
 					return false
 				end
 				A.say(("import holds %d %s against %d stored. Click again to replace them")
@@ -1400,6 +1760,11 @@ function A.exportRoomString(keep)
 	if not db then
 		return nil,"no database","no-database"
 	end
+	local later,laterToken=A.laterRefusal()
+	if later then
+		traceRoom("export",{reason=laterToken,keep=keep})
+		return nil,later,laterToken
+	end
 	local selection,why=A.roomSelection(db,keep)
 	if not selection then
 		traceRoom("export",{reason=why,keep=keep})
@@ -1443,9 +1808,10 @@ function A.applyRoom(pending)
 		traceRoom("removed",{reason="unread"})
 		return nil,"the copy has not been read back yet, so nothing was removed","unread"
 	end
-	if A.matchInFlight(db)then
-		traceRoom("removed",{reason="in-flight",keep=pending.keep})
-		return nil,A.refusalText("in-flight"),"in-flight"
+	local busy,busyToken=A.storeRefusal(true)
+	if busy then
+		traceRoom("removed",{reason=busyToken,keep=pending.keep})
+		return nil,busy,busyToken
 	end
 	local selection=A.roomSelection(db,pending.keep)
 	if not selection or#selection.gone~=pending.n or#selection.goneLeft~=pending.left
@@ -1491,13 +1857,8 @@ function A.applyRoom(pending)
 		end
 	end
 
-	local held=A.backupStore()
-	local current=held and held.current
-	if not A.sandboxed()and type(current)=="table"and type(current.matches)=="number"then
-		local heldReal,keptReal=gatePair(current.matches,current.generated,#db.matches,generatedCount(db))
-		if heldReal>keptReal then
-			held.previous,held.current,held.refused=current,nil,nil
-		end
+	if not A.sandboxed()then
+		A.releaseLargerCopy(db)
 	end
 
 	local pruned,pruneError=pcall(A.notePrune,"room",before)
@@ -1527,7 +1888,7 @@ function A.openRoomMove(keep)
 	end
 
 	local text,why,selection=A.exportRoomString(keep)
-	if not text then
+	if not text or not selection then
 		say("make room: "..tostring(why))
 		return false,said
 	end
@@ -1631,12 +1992,15 @@ local SETTINGS_KEYS={
 	announcePosition="machine",overlayPosition="machine",tallyPosition="machine",
 	finderPosition="machine",toastPosition="machine",minimapAngle="machine",
 	minimapFree="machine",announceUnlocked="machine",tallyUnlocked="machine",
+	positions="machine",
+	minimapGroup="machine",
 	toastUnlocked="machine",welcomed="machine",mute="machine",pausedUntil="machine",
 	recapSeenEpoch="machine",matchFiltersAt="machine",matchSearch="machine",
 	matchResult="machine",matchSpec="machine",matchZone="machine",compPairs="machine",
 	compFilter="machine",graphFolded="machine",readingCollapsed="machine",
 	cardsFolded="machine",lobbySort="machine",lobbySortUp="machine",seasonScope="machine",
 	statsView="machine",debug="machine",debugText="machine",switchPutBack="machine",
+	windowPutBack="machine",
 
 	chatWindows="machine",
 	chatWindow="machine",
@@ -1649,7 +2013,7 @@ local SETTING_SETTERS={
 	announceRematch={"setAnnounceRematch"},chatMark={"setChatMark"},
 	closeWithMain={"setCloseWithMain"},contextMenu={"setContextMenu"},duels={"setDuels"},
 	finder={"setFinder"},finderDocked={"setFinderDocked"},groupNotes={"setGroupNotes"},
-	hold={"setHold"},loginLine={"setLoginLine"},minimapShown={"setMinimapShown"},
+	hold={"setHold"},loginLine={"setLoginLine"},minimapShown={"setMinimapButton"},
 	mmrLine={"setMmrLine"},openAfterMatch={"setOpenAfterMatch"},
 	overlayCombat={"setOverlayCombat"},postGame={"setPostGame"},realms={"setRealms"},
 	rememberFilters={"setRememberFilters"},rememberTab={"setRememberTab"},rivals={"setRivals"},sight={"setSight"},
@@ -1766,6 +2130,9 @@ function A.settingsPreview(text)
 	end
 	if A.sandboxed()then
 		return nil,A.refusalText("sandbox"),"sandbox"
+	end
+	if A.newerStore()then
+		return nil,A.refusalText("newer-store"),"newer-store"
 	end
 
 	local write,names,unknown,dropped={},{},{},{}
@@ -1955,3 +2322,4 @@ A.on("PLAYER_LOGOUT",function()
 		A.noteError(err,"backup-logout")
 	end
 end)
+A.on("PLAYER_LOGOUT",A.sizeLogout)

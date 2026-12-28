@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -1125,9 +1125,10 @@ end
 
 local function place(frame,beside)
 	frame.cascadeStep=nextStep(frame)
+	frame.cascadeRoom=A.metric("detailCascade")
 	frame.moved=nil
 	pcall(frame.ClearAllPoints,frame)
-	local cascade=A.metric("detailCascade")*frame.cascadeStep
+	local cascade=frame.cascadeRoom*frame.cascadeStep
 	local gap=A.metric("detailGap")
 
 	if type(beside)=="table"then

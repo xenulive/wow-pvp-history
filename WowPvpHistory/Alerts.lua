@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -127,18 +127,6 @@ function A.setLossNudge(value)
 		A.notifyLossNudgeSetting()
 	end
 	return true
-end
-
-function A.lossNudgeChoice()
-	local held=A.lossNudge()
-	return held and tostring(held)or"off"
-end
-
-function A.setLossNudgeChoice(value)
-	if value=="off"then
-		return A.setLossNudge(nil)
-	end
-	return A.setLossNudge(tonumber(value))
 end
 
 function A.streakClause(streak)

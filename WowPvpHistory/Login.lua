@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -49,6 +49,9 @@ function A.loginLines()
 		add("nothing is stored: the account-wide database did not load, so no match "
 			.."can be recorded","fault")
 	else
+		if A.newerStore()then
+			add(A.refusalText("newer-store"),"fault")
+		end
 		local lines=A.lastErrorLines(A.savedDB()or db)
 		if type(lines)=="table"then
 			for i=1,#lines do
@@ -144,6 +147,18 @@ local function announce()
 		A.noteError(week,"login.weekrecap")
 	elseif type(week)=="string"then
 		A.say(week,"routine")
+	end
+	local okSize,size=pcall(A.sizeLogin)
+	if not okSize then
+		A.noteError(size,"login.size")
+	elseif type(size)=="string"then
+		A.say(size,"standing")
+	end
+	local okFile,file=pcall(A.characterFileLogin)
+	if not okFile then
+		A.noteError(file,"login.filesize")
+	elseif type(file)=="string"then
+		A.say(file,"standing")
 	end
 end
 

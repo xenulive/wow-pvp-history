@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -33,6 +33,7 @@ if type(A.registerWindowKind)=="function"then
 			return A.metric("compareFloorWidth"),A.metric("compareFloorHeight")
 		end,
 		fits=true,
+		keepsPlace=true,
 		point="CENTER",
 		x=A.metric("compareOffsetX"),
 		y=A.metric("compareOffsetY"),

@@ -1,7 +1,7 @@
 ## Interface: 120107, 120105, 16001
 ## Title: PvPHistory
 ## Notes: A history of your PvP matches and the players in them.
-## Version: 0.75.102
+## Version: 0.76.2
 ## X-License: MIT
 ## X-Website: https://pvphistory.xenu.live
 ## X-Curse-Project-ID: 1739823
@@ -16,7 +16,7 @@
 ## AddonCompartmentFuncOnEnter: WowPvpHistory_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: WowPvpHistory_OnAddonCompartmentLeave
 
-# WowPvpHistory 0.75.102
+# WowPvpHistory 0.76.2
 # Author:  Xenu-Sentinels
 # Project: wow-pvp-history
 #          https://github.com/xenulive/wow-pvp-history
@@ -26,10 +26,17 @@ Core.lua
 UIConfig.lua
 UI\Style.lua
 UI\Controls.lua
+UI\Help.lua
+UI\Minimap.lua
+UI\MinimapGroup.lua
 UI\Tooltip.lua
+UI\Window.lua
+UI\Settings.lua
+UI\SettingsTab.lua
 StyleExtras.lua
 Bands.lua
 Debug.lua
+Bridge.lua
 Perf.lua
 Links.lua
 Menus.lua
@@ -87,4 +94,6 @@ FrameStore.lua
 Duels.lua
 World.lua
 DeathHistory.lua
+Published.lua
+WindowWords.lua
 Commands.lua

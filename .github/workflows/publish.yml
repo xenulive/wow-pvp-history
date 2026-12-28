@@ -94,7 +94,9 @@ jobs:
             Write-Host "::error title=version::$toc carries $($lines.Count) ## Version: lines where one was expected."
             exit 1
           }
-          if ($lines[0] -cnotmatch '^##\s*Version:\s*(\d+\.\d+\.\d+(-rc\.[1-9]\d*)?)\s*$') {
+          # The source repository's tools/release/Release.psm1 holds this pattern as
+          # $script:TocVersionPattern, which this step cannot import here; the two move together.
+          if ($lines[0] -cnotmatch '^##\s*Version:\s*(\d+\.\d+\.\d+(-rc\.[1-9]\d*)?)\s*\z') {
             Write-Host "::error title=version::The ## Version: line of $toc names no release version."
             exit 1
           }

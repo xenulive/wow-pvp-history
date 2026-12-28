@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -94,6 +94,9 @@ local function markedCount()
 end
 
 local function traceSight(state,reason,source,noted,rival)
+	if not A.debugEnabled()then
+		return
+	end
 	A.trace("sight",{state=state,reason=reason,source=source,n=markedCount(),
 		carriesNote=noted,rival=rival})
 end

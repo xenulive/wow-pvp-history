@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -1273,6 +1273,10 @@ function A.csvImport(text,forced)
 	if A.sandboxed()then
 		A.trace("csv-import",{state="refused",reason="sandbox"},"data")
 		return nil,A.refusalText("sandbox"),"sandbox"
+	end
+	if A.newerStore()then
+		A.trace("csv-import",{state="refused",reason="newer-store"},"data")
+		return nil,A.refusalText("newer-store"),"newer-store"
 	end
 
 	local db=A.db()

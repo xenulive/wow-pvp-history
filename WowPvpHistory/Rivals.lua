@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -7,8 +7,8 @@ local _,A=...
 
 A.RIVAL_MEETINGS=3
 
-A.RIVALS_NEEDS="The mark and the chat line need A mark on their nameplate, and the tooltip line "
-	.."needs Unit tooltip lines, both above."
+A.RIVALS_NEEDS="The mark and the chat line need Mark noted players on sight, and the "
+	.."tooltip line needs Unit tooltip lines."
 
 local READOUT_ROWS=10
 

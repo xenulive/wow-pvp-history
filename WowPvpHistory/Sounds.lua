@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -22,14 +22,6 @@ local playedFor={}
 
 local SOUND_OFF_CVARS={"Sound_EnableAllSound","Sound_EnableSFX"}
 
-function A.soundKinds()
-	local out={}
-	for i=1,#ORDER do
-		out[i]=ORDER[i]
-	end
-	return out
-end
-
 function A.soundKindFor(word)
 	for i=1,#ORDER do
 		if CUES[ORDER[i]].word==word then
@@ -47,11 +39,6 @@ end
 function A.soundCueText(kind)
 	local cue=CUES[kind]
 	return cue and cue.sound or nil
-end
-
-function A.soundLabel(kind)
-	local cue=CUES[kind]
-	return cue and cue.label or nil
 end
 
 function A.soundEnabled(kind)

@@ -1,8 +1,8 @@
 # The shared UI kit vendored here, written by tools/Sync-SharedUI.ps1 in the template.
 # Edit nothing under UI/: a change goes into shared/ui/ in the template, and a new tag is synced.
-kit: 0.2.0
-ref: ui-v0.2.0
-commit: e974ad6bbafaed84f0f8258bed814fc3d5640db6
+kit: 0.12.0
+ref: ui-v0.12.0
+commit: b42d68536d586ffcede70ac3a82965e31884fa4f
 file: fonts/BarlowSemiCondensed-Italic.ttf c79c6ece43c325fa3ee951ffc42966cd2080623e8e1ce2db549f6bb9e778f118
 file: fonts/BarlowSemiCondensed-Medium.ttf ef5c39de3ac1764a24c7495098672ccc034e39679ccd65d76eed752da59e11e1
 file: fonts/BarlowSemiCondensed-Regular.ttf 306af31a1a6c51cc9221a9da54948777828f9c397e3a78603a58ca8af5d15472
@@ -10,37 +10,64 @@ file: fonts/BarlowSemiCondensed-SemiBold.ttf 5358c566b2039988c68b4ea2af05270da05
 file: fonts/IBMPlexMono-Regular.ttf 7c6fbddca4b700be918f5f6183d9bd4464fa427fe435f0b480d77fe2bb8c5a43
 file: fonts/IBMPlexMono-SemiBold.ttf f04d7c488ddf7d1fa99f2574efc3406ea4cbe17bb1af3a1ab960f84d0c96a172
 file: fonts/OFL.txt 5555a6a59bf619a9fdaaf9824482b3ce0f544a0c7f8b91f510d01c0a875fc15e
-file: UI/Controls.lua c4fd6344ba217d30d75a1b4f6f9d85901a24b5b2669ad4b986d6acef281fa23b
-file: UI/Style.lua bec3718fcb53c5ae05b5210132ce866c8689060e9cbbb12519d0ebbe6862d253
-file: UI/Tooltip.lua 2066a283cf29b61896abc2decffa4517b469c6c97830a95bbd7785126231e82a
+file: Media/MinimapGroup.tga b7665e5468eb644df4ab82d11df1b75b011f9dfeab172251a8734ecf3b9e065a
+file: UI/Controls.lua 6d4ee44ddbe41b1c56c5392de56fdf0b018002c5786f33804dd0f1833e82a4a0
+file: UI/Help.lua 587ab5badb0ce21b39ef131d81a5231281f7f71922e93dac766e2c3b48da7ce7
+file: UI/Minimap.lua f7ba67f6fcb0cc1283d3ad6a689d142e9bf4ff77bf3aaa2f053479125d7e340a
+file: UI/MinimapGroup.lua 96cabcfa2591a3d64ecc69dd88a45fd1646742272c6c7fadd26c60c5d2a85423
+file: UI/Settings.lua 66efd8fe23c73b5acdbd5f65f9315a7006ca93f0dcf6623d9517671adab920be
+file: UI/SettingsTab.lua df1fdbefce24d93b30fca5880e88e1c1a549eb509f486e5f4fc94843ec9d1c8c
+file: UI/Style.lua 974c4e22820d7686b192aa82129a69505cd91122c5550c73c2ebea2708ab2187
+file: UI/Tooltip.lua 322b56406374c423691b9a3655f628cd3e326ab0e572c75b5097970fed40e8c6
+file: UI/Window.lua 34372350acffb2a585d61b1d72b41b80bb05e688d1f01ee2d143a166fee59800
+name: afterTyping
+name: announceMinimapGroup
 name: applyChrome
 name: applyControls
+name: applyMinimapState
+name: applyStoredGeometry
+name: applyWindowGeometry
+name: applyWindowScale
 name: atlasEscape
+name: attachPooledResize
+name: attachResize
 name: authorCharacter
 name: authorCredit
+name: authoredGeometry
 name: authorLine
+name: buildSettings
+name: changeSetting
 name: channelEscape
 name: chatColor
 name: chatPrefix
+name: clampGeometry
 name: classColor
+name: clearPooledPoints
 name: clickControl
+name: clickMinimapButton
 name: clientFlavor
 name: clientTextWidth
 name: clientTitleSize
+name: closeMinimapGroup
+name: closeOnEscape
 name: color
 name: colorEscape
 name: colorHex
+name: commandWords
 name: containedPaint
 name: countStyles
 name: denseFloor
 name: denseRows
 name: displayName
+name: drawTooltipLines
 name: dropdown
+name: dropSessionSize
 name: entry
 name: entryPlaceholder
 name: factionAtlas
 name: fitControl
 name: fitPanelTab
+name: foldMinimapButton
 name: font
 name: fontFamily
 name: fontRaised
@@ -49,9 +76,14 @@ name: fontShipped
 name: fontSize
 name: fontsLoaded
 name: footCredit
+name: frameGeometry
+name: geometryKinds
 name: grip
 name: GRIP_ART
 name: gripLevelAbove
+name: gripPress
+name: gripReach
+name: gripRelease
 name: gripTint
 name: groundTooltip
 name: hairlineEdges
@@ -61,6 +93,8 @@ name: hideTooltip
 name: holdTheme
 name: hookUnitTooltip
 name: hoverLine
+name: hoverMinimapButton
+name: joinMinimapGroup
 name: keyedTooltip
 name: keyHintLine
 name: keyHintRole
@@ -71,39 +105,121 @@ name: lineText
 name: linkColor
 name: metric
 name: metricThemed
+name: MINIMAP_ART
+name: minimapAngleText
+name: minimapAvailable
+name: minimapButton
+name: minimapDrag
+name: minimapEntry
+name: minimapFrame
+name: minimapGroupEntries
+name: minimapGroupMenu
+name: minimapGroupState
+name: minimapLines
+name: minimapSeparate
+name: minimapShown
+name: minimapState
+name: movable
+name: movableLocked
+name: nearestCommand
+name: notifySettingsPage
+name: openMinimapGroup
+name: openMinimapMenu
 name: palette
 name: panelTab
 name: pill
+name: placeMinimapFrame
+name: placeMovable
+name: placeWindowHeading
+name: pooledOpenPoint
+name: pooledOpenSize
+name: positionRow
+name: pressEscape
+name: printHelp
 name: raiseGrip
+name: refreshPositionRow
 name: refreshStepper
 name: registerChrome
 name: registerControl
+name: registerScaledWindow
+name: registerStoredPlace
+name: registerWindowKind
+name: rememberPooledPoint
+name: rememberWindow
+name: repaintMinimapFrames
 name: repaintMode
 name: repaintTheme
+name: reportUnknownCommand
+name: resetMinimap
+name: resetMinimapGroup
+name: resetMovable
+name: resetWindowGeometry
+name: resetWindowSize
+name: runSetting
 name: sampleTooltip
 name: sampleTooltipHide
 name: sampleTooltipShown
+name: scaledWindows
+name: screenSize
+name: screenSizeFor
+name: SEARCH_PAINT
+name: seatGripPoint
 name: seatWindowTitle
 name: sectionList
 name: segment
 name: segmentChosen
+name: sessionToStoredRatio
 name: setControlTone
 name: setDenseRows
 name: setDropdownChoices
 name: setLargeText
+name: setMinimapGroupPlace
+name: setMinimapSeparate
+name: setMinimapShown
+name: setMovableLocked
 name: setPanelTabSelected
 name: setPillSelected
 name: setPillText
 name: setRepaintMode
 name: setSegmentChosen
+name: setSessionWindowScale
 name: setStepperInert
+name: setStoredGeometry
 name: setTab
 name: setTabSelected
 name: setTheme
+name: setting
+name: settingChoices
+name: settingFigure
+name: settingList
+name: settingOff
+name: settingRows
+name: settingsBody
+name: settingsCard
+name: settingSections
+name: settingsFind
+name: settingShown
+name: settingsMoved
+name: settingsOutcome
+name: settingsPageRows
+name: settingsPageState
+name: settingsPaint
+name: settingsShow
+name: settingsState
+name: settingUnit
+name: setWindowScale
 name: setWindowTitle
+name: sizeWindow
+name: standMovableWindow
+name: startDrag
 name: stepper
+name: stopDrag
+name: stopDragOnHide
+name: storedGeometry
 name: storedTheme
+name: storePooledSize
 name: style
+name: styleMinimapTooltip
 name: styleTooltip
 name: tab
 name: tabLead
@@ -121,5 +237,16 @@ name: tooltipRoomBelow
 name: traceWindowTitle
 name: tryLargeText
 name: unitFigure
+name: windowFloor
+name: windowFrameOf
+name: windowGroup
+name: windowLabel
+name: windowOwnFloor
+name: windowPooled
+name: windowScale
+name: windowScaleApplied
+name: windowScaleRange
+name: windowShares
+name: windowSizeTyped
 name: windowTitle
 name: withTheme

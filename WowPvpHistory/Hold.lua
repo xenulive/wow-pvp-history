@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -399,18 +399,26 @@ function A.holdPreview(word,seconds)
 	if not frame or not build(frame,frame)then
 		return nil,"no-frame"
 	end
+	preview={state=word,pick=pick}
 	pcall(frame.Show,frame)
 	lift(frame)
 
-	local text
 	local rateClause,rateSign,tierDistance,width,room
-	if word=="saving"then
-		text=drawSaving(CAP-left)
-	else
-		text=drawSaved(newest)
+	local ok,text=pcall(function()
+		if word=="saving"then
+			return drawSaving(CAP-left)
+		end
+		return drawSaved(newest)
+	end)
+	if not ok then
+		A.noteError(text,"hold-preview")
+		endPreview("threw")
+		return nil,"threw"
+	end
+	if word=="saved"then
 		rateClause,rateSign,tierDistance,width,room=savedFields()
 	end
-	preview={state=word,text=text,pick=pick}
+	preview.text=text
 	pcall(overlay.Show,overlay)
 	A.trace("hold/preview",{state=word,text=text,rateClause=rateClause,rateSign=rateSign,
 		tierDistance=tierDistance,width=width,room=room,pick=pick})
@@ -437,6 +445,9 @@ local function release(why)
 	if not held then
 		return false
 	end
+	if overlay then
+		pcall(overlay.Hide,overlay)
+	end
 	local from=heldFrom
 	local text,saved=lastText,savedDrawn
 	local rateClause,rateSign,tierDistance,width,room
@@ -447,10 +458,6 @@ local function release(why)
 	lastText,savedDrawn=nil,false
 	lastRate,lastSign,lastTier,lastWidth,lastRoom=false,nil,nil,nil,nil
 
-	if overlay then
-		pcall(overlay.Hide,overlay)
-	end
-
 	A.trace("hold/release",{source=why,off=A.unitFigure(since(from)),text=text,saved=saved,
 		rateClause=rateClause,rateSign=rateSign,tierDistance=tierDistance,width=width,room=room})
 	return true
@@ -459,9 +466,24 @@ end
 local function schedule(record,check)
 	if C_Timer and C_Timer.After then
 		C_Timer.After(TICK,function()
-			check(record)
+			local ok,err=pcall(check,record)
+			if ok then
+				return
+			end
+			A.noteError(err,"hold-tick")
+			if held==record then
+				A.attempt("hold-release",release,"threw")
+			end
 		end)
 	end
+end
+
+local function scheduleCeiling(record,elapsed)
+	C_Timer.After(math.max(CAP-elapsed,0)+TICK,function()
+		if held==record then
+			A.attempt("hold-release",release,"cap")
+		end
+	end)
 end
 
 local function tick(record)
@@ -547,6 +569,7 @@ function A.armHold(record)
 
 	held,heldFrom=record,from
 	savedUntil,savedDrawn=nil,false
+	scheduleCeiling(record,since(from)or 0)
 	lift(button)
 	drawSaving(since(from)or 0)
 	pcall(overlay.Show,overlay)
@@ -561,6 +584,9 @@ function A.holdAtTransition(record)
 	if not ok then
 		A.noteError(why,"hold-arm")
 		why="threw"
+		if held==record then
+			A.attempt("hold-release",release,"threw")
+		end
 	end
 
 	A.trace("hold/arm",{source=why,ceiling=CAP})

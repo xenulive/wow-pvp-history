@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -751,6 +751,29 @@ function A.entryPlaceholder(box,text)
 	return true
 end
 
+A.SEARCH_PAINT=type(A.UI_CONFIG)=="table"and tonumber(A.UI_CONFIG.searchPaint)or 0.15
+
+local awaited={}
+
+function A.afterTyping(key,seconds,fn)
+	awaited[key]=nil
+	if fn==nil then
+		return
+	end
+	if not(C_Timer and type(C_Timer.After)=="function")then
+		A.containedPaint(key,fn)
+		return
+	end
+	local mine={}
+	awaited[key]=mine
+	C_Timer.After(seconds,function()
+		if awaited[key]==mine then
+			awaited[key]=nil
+			A.containedPaint(key,fn)
+		end
+	end)
+end
+
 function A.tab(parent,text,onClick,minWidth,pad)
 	local button=CreateFrame("Button",nil,parent)
 	button.controlKind="tab"
@@ -1059,7 +1082,7 @@ end
 
 local openDropdown=nil
 
-function A.dropdown(parent,choices,onPick)
+function A.dropdown(parent,choices,onPick,host)
 	local width=A.metric("dropdownWidth")
 	local rowHeight=A.metric("dropdownRow")
 	local pad=A.metric("dropdownPad")
@@ -1080,7 +1103,7 @@ function A.dropdown(parent,choices,onPick)
 	button.caret:SetSize(A.metric("dropdownCaret"),A.metric("dropdownCaret"))
 	button.caret:SetPoint("RIGHT",button,"RIGHT",-pad*2,0)
 
-	local panel=CreateFrame("Frame",nil,parent)
+	local panel=CreateFrame("Frame",nil,host or parent)
 	panel:SetWidth(width)
 	panel:SetFrameStrata("DIALOG")
 	panel:SetPoint("TOPLEFT",button,"BOTTOMLEFT",0,-1)
@@ -1383,4 +1406,219 @@ function A.segmentChosen(track)
 		end
 	end
 	return nil
+end
+
+local ANCHORS={
+	TOPLEFT=true,TOP=true,TOPRIGHT=true,LEFT=true,CENTER=true,RIGHT=true,
+	BOTTOMLEFT=true,BOTTOM=true,BOTTOMRIGHT=true,
+}
+
+local function uiTable()
+	local config=type(A.UI_CONFIG)=="table"and A.UI_CONFIG or{}
+	if type(config.ui)~="function"then
+		return nil
+	end
+	local ok,ui=pcall(config.ui)
+	return ok and type(ui)=="table"and ui or nil
+end
+
+local function positionEntry(key,create)
+	local ui=uiTable()
+	if not ui then
+		return nil
+	end
+	if create and type(ui.positions)~="table"then
+		ui.positions={}
+	end
+	local all=type(ui.positions)=="table"and ui.positions or nil
+	if not all then
+		return nil
+	end
+	if create and type(all[key])~="table"then
+		all[key]={}
+	end
+	return type(all[key])=="table"and all[key]or nil
+end
+
+local function finiteFigure(value)
+	return type(value)=="number"and value==value and value~=math.huge and value~=-math.huge
+end
+
+local function storedPosition(key)
+	local held=positionEntry(key,false)
+	if not held then
+		return nil
+	end
+	local x,y=tonumber(held.x),tonumber(held.y)
+	if not(ANCHORS[held.point]and finiteFigure(x)and finiteFigure(y))then
+		return nil
+	end
+	return held.point,ANCHORS[held.relPoint]and held.relPoint or held.point,x,y
+end
+
+function A.placeMovable(frame)
+	local spec=type(frame)=="table"and frame.movableSpec or nil
+	if not spec then
+		return false
+	end
+	return(pcall(function()
+		local point,relPoint,x,y=storedPosition(spec.key)
+		if not point then
+			local default=spec.default
+			point,relPoint,x,y=default.point,default.relPoint or default.point,default.x,default.y
+		end
+		frame:ClearAllPoints()
+		frame:SetPoint(point,UIParent,relPoint,x,y)
+	end))
+end
+
+function A.movableLocked(frame)
+	local spec=type(frame)=="table"and frame.movableSpec or nil
+	local held=spec and positionEntry(spec.key,false)
+	return not(held and held.unlocked==true)
+end
+
+function A.setMovableLocked(frame,locked)
+	local spec=type(frame)=="table"and frame.movableSpec or nil
+	local held=spec and positionEntry(spec.key,not locked)
+	if not spec or not(held or locked and uiTable())then
+		return false
+	end
+	if held then
+		held.unlocked=(not locked)or nil
+	end
+	if spec.clickThrough then
+		pcall(frame.EnableMouse,frame,not locked)
+	end
+	trace("ui/movable",{key=spec.key,state=locked and"locked"or"unlocked"},"ui")
+	return true
+end
+
+function A.resetMovable(frame)
+	local spec=type(frame)=="table"and frame.movableSpec or nil
+	if not(spec and uiTable())then
+		return false
+	end
+	local held=positionEntry(spec.key,false)
+	if held then
+		held.point,held.relPoint,held.x,held.y=nil,nil,nil,nil
+	end
+	A.placeMovable(frame)
+	trace("ui/movable",{key=spec.key,state="reset"},"ui")
+	return true
+end
+
+local function storeDragged(frame)
+	local spec=frame.movableSpec
+	local point,relative,relPoint,x,y=frame:GetPoint(1)
+	if(relative~=nil and relative~=UIParent)or not(ANCHORS[point]and finiteFigure(x)and finiteFigure(y))then
+		trace("ui/movable",{key=spec.key,state="unstored"},"ui")
+		return false
+	end
+	local held=positionEntry(spec.key,true)
+	if not held then
+		return false
+	end
+	held.point,held.relPoint,held.x,held.y=point,ANCHORS[relPoint]and relPoint or point,x,y
+	trace("ui/movable",{key=spec.key,state="stored",point=point,x=x,y=y},"ui")
+	return true
+end
+
+function A.movable(frame,key,default,clickThrough)
+	frame.movableSpec={
+		key=key,
+		default=type(default)=="table"and default or{point="CENTER",x=0,y=0},
+		clickThrough=clickThrough and true or nil,
+	}
+	frame:SetMovable(true)
+	frame:SetClampedToScreen(true)
+	frame:RegisterForDrag("LeftButton")
+	frame:EnableMouse(not(clickThrough and A.movableLocked(frame)))
+	frame:SetScript("OnDragStart",function(self)
+		if not A.movableLocked(self)then
+			self.movableDragging=true
+			self:StartMoving()
+		end
+	end)
+	frame:SetScript("OnDragStop",function(self)
+		if not self.movableDragging then
+			return
+		end
+		self.movableDragging=nil
+		self:StopMovingOrSizing()
+		storeDragged(self)
+	end)
+	A.placeMovable(frame)
+	return frame
+end
+
+local function positionSaid(row,text,tone)
+	if type(row.positionSpec.say)=="function"then
+		pcall(row.positionSpec.say,text,tone)
+		return
+	end
+	print(A.chatPrefix()..text)
+end
+
+function A.refreshPositionRow(row)
+	if type(row)~="table"or not row.positionSpec then
+		return false
+	end
+	row.lock:SetChecked(A.movableLocked(row.positionFrame))
+	local shown=type(row.positionSpec.previewShown)=="function"and row.positionSpec.previewShown()==true
+	A.setPillText(row.preview,shown and"End preview"or"Preview")
+	return true
+end
+
+function A.positionRow(parent,frame,spec)
+	spec=type(spec)=="table"and spec or{}
+	local name=type(spec.name)=="string"and spec.name or"the frame"
+	local row=CreateFrame("Frame",nil,parent)
+	row.positionSpec,row.positionFrame=spec,frame
+	row:SetHeight(A.metric("controlHeight"))
+
+	row.label=A.lineText(row,"cardLabel","LEFT","dim")
+	row.label:SetPoint("LEFT",row,"LEFT",0,0)
+	row.label:SetText("Position")
+
+	row.reset=A.pill(row,"Reset",function()
+		if A.resetMovable(frame)then
+			positionSaid(row,("%s is back at its first position"):format(name))
+		else
+			positionSaid(row,"saved data is not loaded, so the position could not be cleared","fault")
+		end
+	end)
+	row.reset:SetPoint("RIGHT",row,"RIGHT",0,0)
+
+	row.preview=A.pill(row,"Preview",function()
+		local toggled=type(spec.preview)=="function"and spec.preview()or nil
+		if toggled=="shown"then
+			positionSaid(row,("%s is drawn where it draws; drag it, and Preview puts it away"):format(name))
+		elseif toggled=="ended"then
+			positionSaid(row,"the preview is put away and the position kept")
+		else
+			positionSaid(row,("%s could not be drawn on this client"):format(name),"fault")
+		end
+		A.refreshPositionRow(row)
+	end)
+	row.preview:SetPoint("RIGHT",row.reset,"LEFT",-A.metric("pillGap"),0)
+
+	row.lock=A.toggle(row)
+	row.lock:SetPoint("RIGHT",row.preview,"LEFT",-A.metric("pillGap")*2,0)
+	row.lockLabel=A.lineText(row,"cardLabel","RIGHT","dim")
+	row.lockLabel:SetPoint("RIGHT",row.lock.word,"LEFT",-A.metric("pillGap"),0)
+	row.lockLabel:SetText("Lock")
+	row.lock:SetScript("OnClick",function(self)
+		local locked=self:GetChecked()and true or false
+		if A.setMovableLocked(frame,locked)then
+			positionSaid(row,locked and("%s is fixed where it is"):format(name)
+				or("%s can be dragged"):format(name))
+		else
+			positionSaid(row,"saved data is not loaded, so the setting could not be stored","fault")
+		end
+		A.refreshPositionRow(row)
+	end)
+
+	A.refreshPositionRow(row)
+	return row
 end

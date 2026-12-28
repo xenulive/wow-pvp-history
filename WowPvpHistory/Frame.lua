@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -2062,6 +2062,9 @@ function rowSurface.paintTooltip(owner,record,via,rowKind)
 				GameTooltip:AddLine(lines[i].text,r,g,b,false)
 			end
 		end
+		if type(A.styleTooltip)=="function"then
+			pcall(A.styleTooltip,GameTooltip)
+		end
 		GameTooltip:Show()
 	end)
 	if not drew then
@@ -2083,6 +2086,7 @@ function rowSurface.paintTooltip(owner,record,via,rowKind)
 			ended=(left or nil)and(kinds.ended or 0)>0,
 			kind=not left and table.concat(drawn,"+")or nil,
 			lines=#lines,
+			width=A.unitFigure(A.frameFigure(GameTooltip,"GetWidth")),
 			rows=not left and kinds.roster or nil,
 			rounds=not left and kinds.rounds or nil,
 			objectiveRows=not left and kinds.objectives or nil,
@@ -5634,6 +5638,10 @@ function A.listEdgeLines()
 	if not scroller then
 		return{"match list edges  the window has not been built this session"}
 	end
+	if darkList.undrawn then
+		return{"match list edges  no list drawn, Stats being the body",
+			"match list header  hidden, Stats being the body"}
+	end
 	local head=window.listHead
 	local okHead,headShown=false,nil
 	if head then
@@ -8350,6 +8358,7 @@ if type(A.registerWindowKind)=="function"then
 		label="match history",
 		authored=authoredSize,
 		floor=A.matchWindowFloor,
+		keepsPlace=true,
 		point="CENTER",
 		x=0,
 		y=0,
@@ -8903,7 +8912,7 @@ end
 function A.listSessionLines()
 	local sessions=darkList.lastSessions
 	if type(sessions)~="table"then
-		return nil,"none"
+		return nil,darkList.undrawn and"stats"or"none"
 	end
 	local drawn=darkList.lastDrawn
 	if type(drawn)~="table"then
@@ -9017,38 +9026,25 @@ function A.listColumnSet(format,entries)
 	return A.listColumnShares(A.flatRowColumns(format,entries,flatList)),sessions,unplaced,flatList
 end
 
-local function listRows()
-	local room=rowRoom()
-
-	local db=A.db()
-	local stored=(db and type(db.matches)=="table")and#db.matches or 0
+function darkList.scoped()
 	if window then
 		window.startDue=false
 	end
-
-	local _,listSeason,listBound=A.windowScope()
-	local entries,afterSeason,left=filterBand.entries(activeFormat,A.windowCharacter(),listSeason,listBound)
-
+	local _,season,bound=A.windowScope()
+	local entries,afterSeason,left=filterBand.entries(activeFormat,A.windowCharacter(),season,bound)
 	local columns,sessions,unplaced,flatList=A.listColumnSet(activeFormat,entries)
-	if window then
-		window.recapSessions=sessions
-	end
-	darkList.namesInList=not flatList and columns~=nil
-	local drawnNames={}
+	local names={}
 	for _,column in ipairs(columns or{})do
-		drawnNames[#drawnNames+1]=(column.name~=nil and column.name~="")and column.name or column.key
+		names[#names+1]=(column.name~=nil and column.name~="")and column.name or column.key
 	end
-	lastColumns=table.concat(drawnNames," ")
-	if window and window.list then
-		window.list.wholeBase=A.metric("rowListRow")
-		window.list.pinNames=darkList.namesInList or nil
-		window.list.pinHeight=A.metric("rowDayRow")
-			+(darkList.namesInList and A.metric("rowHeadRow")or 0)
-	end
+	lastColumns=table.concat(names," ")
+	return{entries=entries,afterSeason=afterSeason,left=left,columns=columns,
+		sessions=sessions,unplaced=unplaced,flatList=flatList}
+end
 
-	searchScoped=#entries
-	local narrowing=filterBand.narrowing()
-	entries,left=filterBand.narrow(entries,left)
+function darkList.narrowed(base)
+	searchScoped=#base.entries
+	local entries,left=filterBand.narrow(base.entries,base.left)
 	searchShown=#entries
 	filterBand.starredShown=0
 	for i=1,#entries do
@@ -9056,6 +9052,41 @@ local function listRows()
 			filterBand.starredShown=filterBand.starredShown+1
 		end
 	end
+	return entries,left
+end
+
+function darkList.countOnly()
+	local base=darkList.scoped()
+	local entries,left=darkList.narrowed(base)
+	darkList.undrawn=true
+	darkList.grid,darkList.lastSessions,darkList.lastDrawn=nil,nil,nil
+	window.listShape,window.recapSessions=nil,nil
+	return#entries,left,base.afterSeason,base.columns
+end
+
+local function listRows(base)
+	local room=rowRoom()
+	base=base or darkList.scoped()
+	darkList.undrawn=nil
+
+	local db=A.db()
+	local stored=(db and type(db.matches)=="table")and#db.matches or 0
+
+	local afterSeason=base.afterSeason
+	local columns,sessions,unplaced,flatList=base.columns,base.sessions,base.unplaced,base.flatList
+	if window then
+		window.recapSessions=sessions
+	end
+	darkList.namesInList=not flatList and columns~=nil
+	if window and window.list then
+		window.list.wholeBase=A.metric("rowListRow")
+		window.list.pinNames=darkList.namesInList or nil
+		window.list.pinHeight=A.metric("rowDayRow")
+			+(darkList.namesInList and A.metric("rowHeadRow")or 0)
+	end
+
+	local narrowing=filterBand.narrowing()
+	local entries,left=darkList.narrowed(base)
 
 	local rowEntries={}
 	local lineRecords={}
@@ -9433,6 +9464,23 @@ function filterBand.paintWorldStrip()
 	return A.paintStandingStrip(window.summary,held.summary,reading)~=nil
 end
 
+filterBand.lettersWaiting=0
+filterBand.lettersTaken=0
+
+function filterBand.tookTyped()
+	A.afterTyping("list-search")
+	if filterBand.lettersWaiting>0 then
+		filterBand.lettersTaken=filterBand.lettersWaiting
+		filterBand.lettersWaiting=0
+	end
+end
+
+function filterBand.paintTyped()
+	if window and window:IsShown()and activeBody~="settings"and activeBody~="about"then
+		filterBand.paintList(true)
+	end
+end
+
 function filterBand.repaintCounted()
 	return A.refreshWindow()==true and activeBody~="settings"and activeBody~="about"
 end
@@ -9441,6 +9489,7 @@ local function paintSearchedList(reuse)
 	if not(window and window.list)then
 		return false
 	end
+	filterBand.tookTyped()
 	local world=activeFormat=="world"and activeBody~="stats"
 	if not world and A.figuresFollow()then
 		return filterBand.repaintCounted()
@@ -9453,14 +9502,18 @@ local function paintSearchedList(reuse)
 				return"refresh"
 			end
 		end
-		local listing=activeBody~="stats"
+		if activeBody=="stats"then
+			lastRows=darkList.countOnly()
+			paintSearchCount(window,reuse)
+			return true
+		end
 		local rows,_,total,_,leftCount,emptyWhy,scopedMatches,listColumns=listRows()
 		lastRows=total
 		A.containedPaint("window/panes",applyPaneLayout,window,listColumns,#rows)
 		A.setRows(window.list,rows)
-		window.listHead:SetShown(listing and darkList.listHeadShown(listColumns,#rows))
+		window.listHead:SetShown(darkList.listHeadShown(listColumns,#rows))
 		A.containedPaint("window/sessions",darkList.traceSessions,window)
-		A.containedPaint("window/foot",paintListFoot,listing,rows,total,leftCount,scopedMatches,emptyWhy)
+		A.containedPaint("window/foot",paintListFoot,true,rows,total,leftCount,scopedMatches,emptyWhy)
 		paintSearchCount(window,reuse)
 		return true
 	end)
@@ -9473,6 +9526,7 @@ local function paintSearchedList(reuse)
 	end
 	return listed
 end
+filterBand.paintList=paintSearchedList
 
 function filterBand.canonical(text)
 	local played=A.playedSpecs(nil,nil,nil)
@@ -9806,6 +9860,7 @@ function A.matchFilter()
 end
 
 filterBand.SEARCH_SETTLE=0.6
+filterBand.LETTER_GAP=0.05
 filterBand.searchGeneration=0
 
 local function traceSearch(via)
@@ -9815,8 +9870,11 @@ local function traceSearch(via)
 			excluding=excluding+1
 		end
 	end
-	A.trace("search",{terms=#searchTerms,excluding=excluding,shown=searchShown,
-		scoped=searchScoped,via=via},"ui")
+	local typed=via=="typed"
+	local painted=not typed or filterBand.lettersWaiting==0
+	A.trace("search",{terms=#searchTerms,excluding=excluding,shown=painted and searchShown or nil,
+		scoped=painted and searchScoped or nil,via=via,
+		typedLetters=typed and painted and filterBand.lettersTaken or nil},"ui")
 end
 
 function A.setMatchSearch(text,via)
@@ -9835,7 +9893,10 @@ function A.setMatchSearch(text,via)
 			pcall(window.searchBox.SetText,window.searchBox,text or"")
 		end
 	end
-	if not paintSearchedList(true)then
+	if via=="typed"then
+		filterBand.lettersWaiting=filterBand.lettersWaiting+1
+		A.afterTyping("list-search",A.SEARCH_PAINT,filterBand.paintTyped)
+	elseif not paintSearchedList(true)then
 		filterBand.countUnwindowed()
 	end
 
@@ -9851,6 +9912,37 @@ function A.setMatchSearch(text,via)
 		pcall(traceSearch,via)
 	end
 	return searchTerms,searchShown,searchScoped
+end
+
+function A.typeMatchSearch(text)
+	local letters={}
+	for letter in tostring(text or""):gmatch("[%z\1-\127\194-\244][\128-\191]*")do
+		letters[#letters+1]=letter
+	end
+	if#letters==0 then
+		return nil
+	end
+	A.showWindowBody("history")
+	local box=window and window.searchBox
+	if not box then
+		return nil
+	end
+	A.setMatchSearch(nil,"clear")
+	local typed=""
+	local function press(i)
+		typed=typed..letters[i]
+		box:SetText(typed)
+		box:GetScript("OnTextChanged")(box,true)
+		if i<#letters then
+			A.afterTyping("typed-search",filterBand.LETTER_GAP,function()
+				if window:IsShown()then
+					press(i+1)
+				end
+			end)
+		end
+	end
+	press(1)
+	return#letters
 end
 
 function A.searchAddParticipant(guid,owner,mods,source)
@@ -11502,7 +11594,7 @@ local function flushCost()
 			tallyCached=entry.tallyCached,pairTally=entry.pairTally,partnerTally=entry.partnerTally,
 			neighbours=entry.neighbours,stripCells=entry.stripCells,followSet=entry.followSet,
 			detailFigures=entry.detailFigures,seasonPace=entry.seasonPace,seasonFigures=entry.seasonFigures,
-			medalTally=entry.medalTally,
+			medalTally=entry.medalTally,listEntries=entry.listEntries,
 		},"ui")
 	end
 end
@@ -11580,7 +11672,8 @@ function A.endSwitch(to)
 	end
 	if held.started and stopped then
 		entry.total=millis(stopped-held.started)
-		local top={"choices","page","options","filters","followSet","tally","summary","region","list",
+		local top={"choices","page","options","filters","followSet","tally","summary","region",
+			"listEntries","list",
 			"view","foot","windows"}
 		local remainder=stopped-held.started
 		for i=1,#top do
@@ -11814,10 +11907,11 @@ end
 
 local function placeMatchWindow(frame,step)
 	frame.cascadeStep=type(step)=="number"and step or nextCascadeStep(frame)
+	frame.cascadeRoom=A.metric("detailCascade")
 	frame.moved=nil
 
 	pcall(frame.ClearAllPoints,frame)
-	local cascade=A.metric("detailCascade")*frame.cascadeStep
+	local cascade=frame.cascadeRoom*frame.cascadeStep
 	local point,x,y=nil,0,0
 	if type(A.pooledOpenPoint)=="function"then
 		point,x,y=A.pooledOpenPoint("match")
@@ -12293,6 +12387,9 @@ function A.windowEntryBox(which)
 		local newest=open[#open]and open[#open].frame or nil
 		local row=newest and(which=="player"and newest.noteRow or newest.tagRow)or nil
 		return row and row.box or nil
+	elseif which=="comment"then
+		local open=type(A.playerWindowsOpen)=="function"and A.playerWindowsOpen()or{}
+		return open[#open]and open[#open].frame.commentBox or nil
 	elseif which=="transfer"then
 		return type(A.transferBox)=="function"and A.transferBox()or nil
 	end
@@ -12526,17 +12623,32 @@ local function refreshWindowPinned()
 	end)
 	A.switchPhase("region",regionStarted)
 
+	local listing=activeBody~="stats"
+	local entriesStarted=A.switchClock()
+	local rows,total,leftCount,emptyWhy,scopedMatches,listColumns={},0,0,nil,0,nil
+	local listBase
+	if listing then
+		listBase=darkList.scoped()
+	else
+		total,leftCount,scopedMatches,listColumns=darkList.countOnly()
+	end
+	A.switchPhase("listEntries",entriesStarted)
+
 	local listStarted=A.switchClock()
-	local rows,_,total,_,leftCount,emptyWhy,
-		scopedMatches,listColumns=listRows()
+	if listing then
+		local _
+		rows,_,total,_,leftCount,emptyWhy,scopedMatches,listColumns=listRows(listBase)
+	end
 	lastRows=total
 
-	A.containedPaint("window/recap",A.paintRecapCard,window,activeFormat,activeBody~="stats",
+	A.containedPaint("window/recap",A.paintRecapCard,window,activeFormat,listing,
 		window.recapSessions,A.windowCharacter(),A.scopeNow()or time())
 
 	A.containedPaint("window/panes",applyPaneLayout,window,listColumns,#rows)
 
-	A.setRows(window.list,rows)
+	if listing then
+		A.setRows(window.list,rows)
+	end
 	A.containedPaint("window/duel-panel",function()
 		local panelRows=A.paintDuelPanel(window.duelPanel,darkList.hero,A.duelPanelShown())
 		if activeBody=="history"and(activeFormat=="duel"or activeFormat=="unknown")then
@@ -12553,7 +12665,7 @@ local function refreshWindowPinned()
 		local shown,why=A.partnerPanelShown()
 		A.paintPartnerPanel(window.partnerPanel,activeFormat,shown,activeBody=="history"and why or nil)
 	end)
-	local listScrolls=type(window.listRoom)=="number"and activeBody~="stats"
+	local listScrolls=type(window.listRoom)=="number"and listing
 		and A.rowEdges(rows,0,window.listRoom,A.metric("rowHeight")).range>0
 	local expanded=false
 	for i=1,#rows do
@@ -12573,7 +12685,7 @@ local function refreshWindowPinned()
 			end
 		end)
 	end
-	A.switchPhase("list",listStarted)
+	A.switchPhase(listing and"list"or"view",listStarted)
 
 	local viewStarted=A.switchClock()
 	A.clearSpecDraws()
@@ -12618,6 +12730,9 @@ function A.refreshWindow()
 			local painted=false
 			if window==nil or window.opening or window:IsShown()then
 				filterBand.walk={}
+				if activeBody~="settings"and activeBody~="about"then
+					filterBand.tookTyped()
+				end
 				local ok,result=pcall(A.withPaintScope,refreshWindowPinned)
 				filterBand.walk=nil
 				if not ok then
@@ -12708,8 +12823,12 @@ function A.showWindow()
 		error(err,0)
 	end
 	A.takeHalf("matches")
+	local read,up=pcall(frame.IsShown,frame)
 	local shown=pcall(frame.Show,frame)
 	pcall(frame.Raise,frame)
+	if activeBody=="settings"and not(read and up)and type(A.paintPageBody)=="function"then
+		A.containedPaint("window/page",A.paintPageBody,"settings",A.windowWidth(),frameHeightOf(frame))
+	end
 
 	A.trace("open",{source="matches",n=lastRows,format=activeFormat,cols=lastColumns},"ui")
 

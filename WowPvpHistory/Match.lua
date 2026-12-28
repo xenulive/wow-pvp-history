@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -333,6 +333,13 @@ local function addRound(record)
 	})
 end
 
+local function addFinalRound(record)
+	local held=A.roundList(record)
+	if held and#held>0 then
+		addRound(record)
+	end
+end
+
 local function sampleSeason(record)
 	local arena,display=A.arenaSeasonNow(),A.displaySeasonNow()
 	local game,season=A.seasonPairOf(arena,display)
@@ -350,33 +357,32 @@ end
 local function onComplete(record)
 	if not claimHarvest(record,"complete")then
 		if record.completedEpoch==nil then
-			local held=A.roundList(record)
-			if held and#held>0 then
-				addRound(record)
-			end
-			record.completedEpoch=time()
+			A.attempt("complete.round",addFinalRound,record)
+			record.completedEpoch=A.attempt("complete.clock",time)
 		end
-		if record.winnerFaction==nil and A.readMatchSurface()then
-			A.put(record,"winnerFaction",A.readMatchWinner())
+		if record.winnerFaction==nil and A.attempt("complete.surface",A.readMatchSurface)then
+			A.put(record,"winnerFaction",A.attempt("complete.winner",A.readMatchWinner))
 		end
 		if record.season==nil then
-			sampleSeason(record)
+			A.attempt("complete.season",sampleSeason,record)
 		end
 		if record.surface==nil then
-			record.surface=A.readMatchSurface()
+			record.surface=A.attempt("complete.surface",A.readMatchSurface)
 		end
 		return
 	end
 
-	local held=A.roundList(record)
-	if held and#held>0 then
-		addRound(record)
-	end
-
-	record.completedEpoch=time()
+	record.completedEpoch=A.attempt("complete.clock",time)
 	record.harvesting=true
 
-	record.completedPrecise=A.precise()
+	record.completedPrecise=A.attempt("complete.precise",A.precise)
+
+	local timed=C_Timer~=nil and C_Timer.After~=nil
+	if timed then
+		A.scheduleHarvest(record)
+	end
+
+	A.attempt("complete.round",addFinalRound,record)
 
 	if A.meterComplete then
 		local metered,err=pcall(A.meterComplete,record)
@@ -385,23 +391,28 @@ local function onComplete(record)
 		end
 	end
 
-	A.put(record,"winnerFaction",A.readMatchWinner())
-	A.put(record,"selfFaction",A.selfFaction())
+	A.put(record,"winnerFaction",A.attempt("complete.winner",A.readMatchWinner))
+	A.put(record,"selfFaction",A.attempt("complete.side",A.selfFaction))
 
-	sampleSeason(record)
+	A.attempt("complete.season",sampleSeason,record)
 
-	record.surface=A.readMatchSurface()
+	record.surface=A.attempt("complete.surface",A.readMatchSurface)
 
-	A.stashAtTransition(record)
+	A.attempt("complete.stash",A.stashAtTransition,record)
 
-	A.holdAtTransition(record)
+	A.attempt("complete.hold",A.holdAtTransition,record)
 
-	A.requestScores()
+	A.attempt("complete.scores",A.requestScores)
 
-	if A.postGameEnabled()then
-		A.say("match complete, reading the scoreboard in a few seconds")
+	A.attempt("complete.say",function()
+		if A.postGameEnabled()then
+			A.say("match complete, reading the scoreboard in a few seconds")
+		end
+	end)
+
+	if not timed then
+		A.scheduleHarvest(record)
 	end
-	A.scheduleHarvest(record)
 end
 
 local function noteEntry(kind,record,errorSource)
@@ -496,7 +507,8 @@ local function onState(event)
 	end
 	record.state=name
 
-	A.trace("transition",{state=name,restriction=A.pvpRestriction(),source=event})
+	A.trace("transition",{state=name,
+		restriction=A.attempt("transition.restriction",A.pvpRestriction),source=event})
 
 	if A.meterStateChanged then
 		local changed,err=pcall(A.meterStateChanged,record,name)

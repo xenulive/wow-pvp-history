@@ -1,4 +1,4 @@
--- WowPvpHistory 0.75.102
+-- WowPvpHistory 0.76.2
 -- Author:  Xenu-Sentinels
 -- Project: wow-pvp-history
 --          https://github.com/xenulive/wow-pvp-history
@@ -279,9 +279,10 @@ local function ceilingNow()
 	return CONSTANT_CEILING
 end
 
-local function walkStoredSize()
-	local db=A.db()
-	local ceiling=ceilingNow()
+local function walkStoredSize(store)
+	local db=store or A.db()
+	local saved=db==A.savedDB()
+	local ceiling=saved and CONSTANT_CEILING or ceilingNow()
 	if not db then
 		return{total=0,matches=0,generated=0,real=0,
 			participants=0,participantBytes=0,
@@ -372,6 +373,7 @@ local function walkStoredSize()
 		participantShare=total>0 and participantBytes/total or 0,
 		indexBytes=indexBytes,
 		indexShare=total>0 and indexBytes/total or 0,
+		saved=saved,
 		constants=constants.n,
 		ceiling=ceiling,
 		headroom=headroom,
@@ -388,13 +390,47 @@ function A.indexEntryBytes(guid,entry)
 	return width+OPEN+EOL+tableBytes(entry)+CLOSE+EOL
 end
 
-function A.storedSize()
+function A.storeConstants(store)
+	local constants=constantSet()
+	constant(constants,SAVED_VARIABLE)
+	tableBytes(store,constants)
+	return constants.n,ceilingNow()
+end
+
+function A.constantsByNewest(store,list)
+	local constants=constantSet()
+	constant(constants,SAVED_VARIABLE)
+	tableBytes(store,constants)
+	local counts={[0]=constants.n}
+	for i=#list,1,-1 do
+		tableBytes(list[i],constants)
+		counts[#list-i+1]=constants.n
+	end
+	return counts
+end
+
+function A.storedSize(store)
 	local started=type(A.switchClock)=="function"and A.switchClock()or nil
-	local size=walkStoredSize()
+	local size=walkStoredSize(store)
 	if started~=nil then
 		A.switchPhase("size",started)
 	end
 	return size
+end
+
+local CHARACTER_VARIABLES={"WowPvpHistoryCanaryDB","WowPvpHistoryBackupDB","WowPvpHistoryDebugDB"}
+
+function A.characterFileSize()
+	local constants=constantSet()
+	for _,name in ipairs(CHARACTER_VARIABLES)do
+		local held=_G[name]
+		if type(held)=="table"then
+			constant(constants,name)
+			tableBytes(held,constants)
+		end
+	end
+	return{constants=constants.n,ceiling=CONSTANT_CEILING,
+		headroom=math.max(CONSTANT_CEILING-constants.n,0)}
 end
 
 A.ROOM_SHARE=0.9
@@ -482,10 +518,7 @@ local function constantsWithout(db,selection)
 	if type(db.incomplete)=="table"then
 		view.incomplete=selection.keptLeft
 	end
-	local constants=constantSet()
-	constant(constants,SAVED_VARIABLE)
-	tableBytes(view,constants)
-	return constants.n
+	return A.storeConstants(view)
 end
 
 function A.roomOffer(size)
@@ -796,6 +829,98 @@ function A.sizeNoticeLine(size)
 
 	return("stored history is past half the %d constant limit. Room for %s. /pvph size")
 		:format(size.ceiling,left)
+end
+
+A.SIZE_STEP=10
+
+function A.noteSize(size)
+	if type(size)~="table"or size.saved~=true then
+		return false
+	end
+	local db=A.savedDB()
+	if not db then
+		return false
+	end
+	local ok,epoch=pcall(time)
+	db.sizeSeen={constants=size.constants,ceiling=size.ceiling,matches=size.matches,
+		epoch=ok and epoch or nil}
+	return true
+end
+
+local function sizeSeen(db)
+	local seen=type(db)=="table"and db.sizeSeen
+	if type(seen)=="table"and type(seen.constants)=="number"and type(seen.ceiling)=="number"
+		and type(seen.matches)=="number"then
+		return seen
+	end
+	return nil
+end
+
+function A.sizeLogout()
+	local db=A.savedDB()
+	if not db or type(db.matches)~="table"or A.newerStore()then
+		return false
+	end
+	local seen=sizeSeen(db)
+	local moved=seen and#db.matches-seen.matches
+	if moved and moved>=0 and moved<A.SIZE_STEP then
+		return false
+	end
+	local started=A.precise()
+	local size=A.storedSize(db)
+	local finished=A.precise()
+	A.noteSize(size)
+	A.trace("file-size",{source="logout",state=A.sizeBand(size),n=size.constants,
+		seconds=started and finished and finished-started or nil},"data")
+	return true
+end
+
+function A.sizeLogin()
+	local db=A.savedDB()
+	if not db then
+		return nil
+	end
+	local seen=sizeSeen(db)
+	local stale=seen and type(db.matches)=="table"and#db.matches<seen.matches
+	A.trace("file-size",{source="account",state=not seen and"unread"or stale and"stale"
+		or A.sizeBand(seen),n=seen and seen.constants or nil},"data")
+	if not seen or stale then
+		return nil
+	end
+
+	local headroom=math.max(seen.ceiling-seen.constants,0)
+	local line=A.sizeNoticeLine({constants=seen.constants,ceiling=seen.ceiling,headroom=headroom,
+		headroomMatches=seen.matches>=DENSITY_FLOOR
+			and math.floor(headroom/(seen.constants/seen.matches))or nil})
+	if line and seen.constants>=seen.ceiling*A.ROOM_SHARE then
+		line=line.." offers to make room"
+	end
+	return line
+end
+
+function A.characterFileLine(size)
+	return("this character's own file: %d of %d distinct values used, %s. It holds the backup and the debug log")
+		:format(size.constants,size.ceiling,(A.sizeShare(size)))
+end
+
+function A.characterFileNotice(size)
+	local band=A.sizeBand(size)
+	if band=="ok"then
+		return nil
+	end
+	if band=="loss"then
+		return("this character's own file is %d constants of %d. Past the limit the client cannot load it, and "
+			.."the backup and the debug log in it are lost. /pvph debug clear empties the log")
+			:format(size.constants,size.ceiling)
+	end
+	return("this character's own file, which holds the backup and the debug log, is past half the %d constant "
+		.."limit. Room for %d constants. /pvph debug clear empties the log"):format(size.ceiling,size.headroom)
+end
+
+function A.characterFileLogin()
+	local size=A.characterFileSize()
+	A.trace("file-size",{source="character",state=A.sizeBand(size),n=size.constants},"data")
+	return A.characterFileNotice(size)
 end
 
 function A.playerAllGenerated(entry)
@@ -7256,6 +7381,17 @@ function A.stampWords(stamp)
 	end
 	local minute=A.clockWords(stamp)
 	return minute and(day.." "..minute)or day
+end
+
+function A.clockDayWords(at,now)
+	local stamp=type(at)=="number"and A.stampAt(at)or at
+	local clock=A.clockWords(stamp)
+	local key=A.dayKey(stamp)
+	if clock==nil or key==nil or key==A.dayKey(A.stampAt(now))then
+		return clock,nil
+	end
+	local day=type(now)=="number"and A.shortDay(stamp)or nil
+	return day and(day.." "..clock)or clock,day
 end
 
 local function rowIdentity(_,entry,encounters)
